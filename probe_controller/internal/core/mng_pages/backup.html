@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>CloudHelper Google Drive 备份</title>
+  <title>CloudHelper 备份管理</title>
   <style>
     :root { color-scheme: dark; }
     body { margin:0; font-family:Segoe UI,Roboto,Arial,sans-serif; background:#0d1117; color:#c9d1d9; }
@@ -47,8 +47,8 @@
   <div class="wrap">
     <div class="topbar">
       <div>
-        <h1>/mng/backup Google Drive 备份</h1>
-        <p class="sub">主控会把多个本地目录打包为 zip，并通过 Google Drive API 上传到指定目录。</p>
+        <h1>备份管理</h1>
+        <p class="sub">主控将数据源打包为 ZIP，并上传到已启用的远端。</p>
       </div>
       <!-- mng-quick-nav -->
       <div>
@@ -74,6 +74,10 @@
         <div class="label">Token 过期</div>
         <div class="value" id="token-expiry">--</div>
       </div>
+      <div class="item">
+        <div class="label">WebDAV</div>
+        <div class="value" id="webdav-status">--</div>
+      </div>
     </div>
 
     <div id="status-box" class="status">初始化中...</div>
@@ -95,16 +99,47 @@
         </div>
         <div class="checkbox">
           <input id="backup-enabled" type="checkbox" />
-          <label for="backup-enabled">启用自动上传</label>
+          <label for="backup-enabled">启用 Google Drive 自动上传</label>
         </div>
       </div>
       <div class="row">
-        <button id="btn-save-settings" class="btn primary" type="button">保存配置</button>
+        <button id="btn-save-settings" class="btn primary" type="button">保存全部配置</button>
         <button id="btn-google-auth" class="btn" type="button">开始授权</button>
         <button id="btn-test-remote" class="btn" type="button">测试 Drive</button>
         <button id="btn-disconnect" class="btn warn" type="button">断开授权</button>
       </div>
       <div id="auth-box" class="status" style="display:none;"></div>
+    </div>
+
+    <div class="panel">
+      <h2>WebDAV 配置</h2>
+      <div class="form-grid">
+        <div class="field">
+          <label for="webdav-url">服务器地址</label>
+          <input id="webdav-url" type="url" placeholder="https://nas.example.com/dav/" />
+        </div>
+        <div class="field">
+          <label for="webdav-folder">备份目录</label>
+          <input id="webdav-folder" placeholder="CloudHelper/controller" />
+        </div>
+        <div class="field">
+          <label for="webdav-username">用户名</label>
+          <input id="webdav-username" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="webdav-password">密码或应用密码</label>
+          <input id="webdav-password" type="password" autocomplete="new-password" />
+        </div>
+        <div class="checkbox">
+          <input id="webdav-enabled" type="checkbox" />
+          <label for="webdav-enabled">启用 WebDAV 自动上传</label>
+        </div>
+      </div>
+      <p class="sub">更换服务器地址或用户名时，请重新填写密码。</p>
+      <div class="row">
+        <button id="btn-save-webdav" class="btn primary" type="button">保存全部配置</button>
+        <button id="btn-test-webdav" class="btn" type="button">测试已保存的 WebDAV 配置</button>
+      </div>
     </div>
 
     <div class="panel">
@@ -217,23 +252,34 @@
       setStatus(lines.join('\n') || '备份状态已刷新', rt.last_error ? 'err' : (rt.running ? 'warn' : 'ok'));
     }
 
-    async function loadStatus(silent = false) {
+    async function loadStatus(silent = false, refreshForm = true) {
       const data = await requestJSON('/mng/api/backup/status');
       if (!data) return;
 
       const settings = data.settings || {};
       const paths = data.paths || {};
-      document.getElementById('backup-enabled').checked = settings.enabled === true;
-      document.getElementById('google-client-id').value = settings.google_client_id || '';
-      document.getElementById('google-client-secret').value = settings.google_client_secret || '';
-      document.getElementById('google-folder').value = settings.google_folder || 'CloudHelper/controller';
-      document.getElementById('backup-local-dir').value = settings.local_dir || '';
+      const webdav = settings.webdav || {};
       const sourceDirs = Array.isArray(settings.source_dirs) ? settings.source_dirs : [];
-      document.getElementById('backup-source-dirs').value = sourceDirs.join('\n');
+      if (refreshForm) {
+        document.getElementById('backup-enabled').checked = settings.enabled === true;
+        document.getElementById('google-client-id').value = settings.google_client_id || '';
+        document.getElementById('google-client-secret').value = settings.google_client_secret || '';
+        document.getElementById('google-folder').value = settings.google_folder || 'CloudHelper/controller';
+        document.getElementById('webdav-enabled').checked = webdav.enabled === true;
+        document.getElementById('webdav-url').value = webdav.url || '';
+        document.getElementById('webdav-folder').value = webdav.folder || '';
+        document.getElementById('webdav-username').value = webdav.username || '';
+        const webdavPassword = document.getElementById('webdav-password');
+        webdavPassword.value = '';
+        webdavPassword.placeholder = webdav.password_configured ? '已保存，留空保留' : '请输入密码';
+        document.getElementById('backup-local-dir').value = settings.local_dir || '';
+        document.getElementById('backup-source-dirs').value = sourceDirs.join('\n');
+      }
 
       setText('google-status', settings.google_authorized ? '已授权' : '未授权');
       setText('folder-status', settings.google_folder || 'CloudHelper/controller');
       setText('token-expiry', settings.google_token_expires_at || '--');
+      setText('webdav-status', webdav.enabled ? '已启用' : '已停用');
       setText('data-path', paths.data_dir || '--');
       setText('source-paths', sourceDirs.length ? sourceDirs.join('\n') : paths.data_dir || '--');
       setText('backup-path', paths.backup_dir || '--');
@@ -243,7 +289,7 @@
         setStatus(`数据源配置异常：${settings.source_error}`, 'warn');
       }
       if (data.runtime && data.runtime.running && !pollTimer) {
-        pollTimer = setInterval(() => loadStatus(true).catch(() => {}), 2000);
+        pollTimer = setInterval(() => loadStatus(true, false).catch(() => {}), 2000);
       }
       if ((!data.runtime || !data.runtime.running) && pollTimer) {
         clearInterval(pollTimer);
@@ -262,6 +308,13 @@
         google_client_id: document.getElementById('google-client-id').value.trim(),
         google_client_secret: document.getElementById('google-client-secret').value.trim(),
         google_folder: document.getElementById('google-folder').value.trim(),
+        webdav: {
+          enabled: document.getElementById('webdav-enabled').checked,
+          url: document.getElementById('webdav-url').value.trim(),
+          folder: document.getElementById('webdav-folder').value.trim(),
+          username: document.getElementById('webdav-username').value.trim(),
+          password: document.getElementById('webdav-password').value,
+        },
       };
     }
 
@@ -330,6 +383,12 @@
       setStatus('Google Drive 测试通过', 'ok');
     }
 
+    async function testWebDAV() {
+      setStatus('正在测试 WebDAV...', 'warn');
+      await requestJSON('/mng/api/backup/test?provider=webdav', { method: 'POST', body: '{}' });
+      setStatus('已连接 WebDAV 并读取备份目录', 'ok');
+    }
+
     async function disconnectGoogle() {
       await requestJSON('/mng/api/backup/google/disconnect', { method: 'POST', body: '{}' });
       await loadStatus(true);
@@ -339,9 +398,9 @@
     async function runBackup() {
       setStatus('已提交立即备份请求...', 'warn');
       await requestJSON('/mng/api/backup/run', { method: 'POST', body: '{}' });
-      await loadStatus(true);
+      await loadStatus(true, false);
       if (!pollTimer) {
-        pollTimer = setInterval(() => loadStatus(true).catch(() => {}), 2000);
+        pollTimer = setInterval(() => loadStatus(true, false).catch(() => {}), 2000);
       }
     }
 
@@ -356,6 +415,8 @@
     document.getElementById('btn-save-settings').addEventListener('click', () => { saveSettings().catch((err) => setStatus(`保存失败：${err.message || err}`, 'err')); });
     document.getElementById('btn-google-auth').addEventListener('click', () => { startGoogleAuth().catch((err) => setAuth(`授权启动失败：${err.message || err}`, 'err')); });
     document.getElementById('btn-test-remote').addEventListener('click', () => { testRemote().catch((err) => setStatus(`测试失败：${err.message || err}`, 'err')); });
+    document.getElementById('btn-save-webdav').addEventListener('click', () => { saveSettings().catch((err) => setStatus(`保存失败：${err.message || err}`, 'err')); });
+    document.getElementById('btn-test-webdav').addEventListener('click', () => { testWebDAV().catch((err) => setStatus(`WebDAV 测试失败：${err.message || err}`, 'err')); });
     document.getElementById('btn-disconnect').addEventListener('click', () => { disconnectGoogle().catch((err) => setStatus(`断开授权失败：${err.message || err}`, 'err')); });
     document.getElementById('btn-run-backup').addEventListener('click', () => { runBackup().catch((err) => setStatus(`备份提交失败：${err.message || err}`, 'err')); });
 

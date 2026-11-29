@@ -204,15 +204,14 @@ func TestGoogleDriveBackupAuthRenewalSkipsUsableToken(t *testing.T) {
 	renewGoogleDriveBackupAuthOnce(context.Background())
 }
 
-func TestSelectGoogleDriveBackupArchivesToDeleteUsesLocalTimeBuckets(t *testing.T) {
+func TestSelectRemoteBackupArchivesToDeleteUsesLocalTimeBuckets(t *testing.T) {
 	now := time.Date(2026, 6, 6, 12, 0, 0, 0, time.Local)
-	archives := []googleDriveBackupArchive{}
+	archives := []remoteBackupArchive{}
 	add := func(prefix string, base time.Time, count int) {
 		for i := 0; i < count; i++ {
 			id := fmt.Sprintf("%s-%c", prefix, 'a'+i)
-			archives = append(archives, googleDriveBackupArchive{
+			archives = append(archives, remoteBackupArchive{
 				ID:      id,
-				Name:    backupArchivePrefix + id + ".zip",
 				ModTime: base.Add(time.Duration(-i) * time.Minute),
 			})
 		}
@@ -225,7 +224,7 @@ func TestSelectGoogleDriveBackupArchivesToDeleteUsesLocalTimeBuckets(t *testing.
 	add("lastyear", now.AddDate(-1, 0, 0), 4)
 	add("outside", now.AddDate(-2, 0, 0), 2)
 
-	gotArchives := selectGoogleDriveBackupArchivesToDelete(archives, now)
+	gotArchives := selectRemoteBackupArchivesToDelete(archives, now)
 	got := make([]string, 0, len(gotArchives))
 	for _, archive := range gotArchives {
 		got = append(got, archive.ID)

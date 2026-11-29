@@ -8,12 +8,13 @@ import (
 )
 
 type mngBackupSettingsRequest struct {
-	Enabled            bool     `json:"enabled"`
-	LocalDir           string   `json:"local_dir"`
-	SourceDirs         []string `json:"source_dirs"`
-	GoogleClientID     string   `json:"google_client_id"`
-	GoogleClientSecret string   `json:"google_client_secret"`
-	GoogleFolder       string   `json:"google_folder"`
+	Enabled            bool                  `json:"enabled"`
+	LocalDir           string                `json:"local_dir"`
+	SourceDirs         []string              `json:"source_dirs"`
+	GoogleClientID     string                `json:"google_client_id"`
+	GoogleClientSecret string                `json:"google_client_secret"`
+	GoogleFolder       string                `json:"google_folder"`
+	WebDAV             *webDAVBackupSettings `json:"webdav"`
 }
 
 type mngBackupGoogleAuthStartRequest struct {
@@ -58,6 +59,7 @@ func mngBackupStatusHandler(w http.ResponseWriter, r *http.Request) {
 			"google_folder":           settings.GoogleFolder,
 			"google_authorized":       settings.GoogleToken.HasRefreshToken(),
 			"google_token_expires_at": googleTokenExpiryString(settings.GoogleToken),
+			"webdav":                  backupWebDAVSettingsResponse(settings.WebDAV),
 		},
 		"runtime": getControllerBackupRuntimeStatus(),
 		"paths": map[string]any{
@@ -80,7 +82,7 @@ func mngBackupSettingsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	normalizeSubmittedGoogleOAuthCredentials(&req.GoogleClientID, &req.GoogleClientSecret)
-	settings, err := setBackupSettings(req.Enabled, req.LocalDir, req.SourceDirs, req.GoogleClientID, req.GoogleClientSecret, req.GoogleFolder)
+	settings, err := setBackupSettings(req.Enabled, req.LocalDir, req.SourceDirs, req.GoogleClientID, req.GoogleClientSecret, req.GoogleFolder, req.WebDAV)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -96,8 +98,16 @@ func mngBackupSettingsHandler(w http.ResponseWriter, r *http.Request) {
 			"google_folder":           settings.GoogleFolder,
 			"google_authorized":       settings.GoogleToken.HasRefreshToken(),
 			"google_token_expires_at": googleTokenExpiryString(settings.GoogleToken),
+			"webdav":                  backupWebDAVSettingsResponse(settings.WebDAV),
 		},
 	})
+}
+
+func backupWebDAVSettingsResponse(settings webDAVBackupSettings) map[string]any {
+	return map[string]any{
+		"enabled": settings.Enabled, "url": settings.URL, "folder": settings.Folder,
+		"username": settings.Username, "password_configured": settings.Password != "",
+	}
 }
 
 func mngBackupTestHandler(w http.ResponseWriter, r *http.Request) {
@@ -105,7 +115,18 @@ func mngBackupTestHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if err := testGoogleDriveBackup(getBackupSettings()); err != nil {
+	settings := getBackupSettings()
+	var err error
+	switch r.URL.Query().Get("provider") {
+	case "", "google":
+		err = testGoogleDriveBackup(settings)
+	case "webdav":
+		err = testWebDAVBackup(r.Context(), settings.WebDAV)
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown backup provider"})
+		return
+	}
+	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}

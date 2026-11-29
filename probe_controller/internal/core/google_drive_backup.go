@@ -14,7 +14,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -612,18 +611,12 @@ func uploadGoogleDriveFileResumable(accessToken string, parentID string, localPa
 	return nil
 }
 
-type googleDriveBackupArchive struct {
-	ID      string
-	Name    string
-	ModTime time.Time
-}
-
 func pruneGoogleDriveBackupArchives(accessToken string, parentID string, prefix string, now time.Time) error {
 	archives, err := listGoogleDriveBackupArchives(accessToken, parentID, prefix)
 	if err != nil {
 		return err
 	}
-	for _, archive := range selectGoogleDriveBackupArchivesToDelete(archives, now) {
+	for _, archive := range selectRemoteBackupArchivesToDelete(archives, now) {
 		if err := deleteGoogleDriveFile(accessToken, archive.ID); err != nil {
 			return err
 		}
@@ -631,7 +624,7 @@ func pruneGoogleDriveBackupArchives(accessToken string, parentID string, prefix 
 	return nil
 }
 
-func listGoogleDriveBackupArchives(accessToken string, parentID string, prefix string) ([]googleDriveBackupArchive, error) {
+func listGoogleDriveBackupArchives(accessToken string, parentID string, prefix string) ([]remoteBackupArchive, error) {
 	parentID = strings.TrimSpace(parentID)
 	prefix = strings.TrimSpace(prefix)
 	if parentID == "" {
@@ -641,7 +634,7 @@ func listGoogleDriveBackupArchives(accessToken string, parentID string, prefix s
 		return nil, fmt.Errorf("google drive backup prefix is empty")
 	}
 
-	archives := []googleDriveBackupArchive{}
+	archives := []remoteBackupArchive{}
 	pageToken := ""
 	for {
 		q := fmt.Sprintf("'%s' in parents and trashed=false and name contains '%s'", escapeGoogleDriveQueryString(parentID), escapeGoogleDriveQueryString(prefix))
@@ -682,7 +675,7 @@ func listGoogleDriveBackupArchives(accessToken string, parentID string, prefix s
 			if id == "" {
 				continue
 			}
-			archives = append(archives, googleDriveBackupArchive{ID: id, Name: name, ModTime: modTime})
+			archives = append(archives, remoteBackupArchive{ID: id, ModTime: modTime})
 		}
 
 		pageToken = strings.TrimSpace(payload.NextPageToken)
@@ -691,51 +684,6 @@ func listGoogleDriveBackupArchives(accessToken string, parentID string, prefix s
 		}
 	}
 	return archives, nil
-}
-
-func selectGoogleDriveBackupArchivesToDelete(archives []googleDriveBackupArchive, now time.Time) []googleDriveBackupArchive {
-	if len(archives) == 0 {
-		return nil
-	}
-
-	sorted := append([]googleDriveBackupArchive{}, archives...)
-	sort.Slice(sorted, func(i, j int) bool {
-		return sorted[i].ModTime.After(sorted[j].ModTime)
-	})
-
-	keep := make(map[string]struct{})
-	buckets := map[string][]googleDriveBackupArchive{
-		"today":      {},
-		"yesterday":  {},
-		"last_week":  {},
-		"last_month": {},
-		"last_year":  {},
-	}
-	now = now.Local()
-	for _, archive := range sorted {
-		if bucket := backupTimeBucket(archive.ModTime, now); bucket != "" {
-			buckets[bucket] = append(buckets[bucket], archive)
-		}
-	}
-
-	for _, key := range []string{"today", "yesterday", "last_week", "last_month", "last_year"} {
-		bucketArchives := buckets[key]
-		if len(bucketArchives) > backupKeepPerTimeCategory {
-			bucketArchives = bucketArchives[:backupKeepPerTimeCategory]
-		}
-		for _, archive := range bucketArchives {
-			keep[archive.ID] = struct{}{}
-		}
-	}
-
-	toDelete := []googleDriveBackupArchive{}
-	for _, archive := range sorted {
-		if _, ok := keep[archive.ID]; ok {
-			continue
-		}
-		toDelete = append(toDelete, archive)
-	}
-	return toDelete
 }
 
 func deleteGoogleDriveFile(accessToken string, fileID string) error {

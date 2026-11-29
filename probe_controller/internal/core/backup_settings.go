@@ -14,6 +14,7 @@ const (
 	backupGoogleClientSecretStoreField = "backup_google_client_secret"
 	backupGoogleFolderStoreField       = "backup_google_folder"
 	backupGoogleTokenStoreField        = "backup_google_token"
+	backupWebDAVStoreField             = "backup_webdav"
 )
 
 type backupSettings struct {
@@ -24,6 +25,15 @@ type backupSettings struct {
 	GoogleClientSecret string
 	GoogleFolder       string
 	GoogleToken        googleDriveToken
+	WebDAV             webDAVBackupSettings
+}
+
+type webDAVBackupSettings struct {
+	Enabled  bool   `json:"enabled"`
+	URL      string `json:"url"`
+	Folder   string `json:"folder"`
+	Username string `json:"username"`
+	Password string `json:"password"`
 }
 
 func getBackupSettings() backupSettings {
@@ -40,6 +50,7 @@ func getBackupSettings() backupSettings {
 	rawGoogleClientSecret, _ := Store.Data[backupGoogleClientSecretStoreField].(string)
 	rawGoogleFolder, _ := Store.Data[backupGoogleFolderStoreField].(string)
 	rawGoogleToken := Store.Data[backupGoogleTokenStoreField]
+	rawWebDAV, _ := Store.Data[backupWebDAVStoreField].(map[string]any)
 	Store.mu.RUnlock()
 
 	settings.Enabled = enabled
@@ -49,10 +60,15 @@ func getBackupSettings() backupSettings {
 	settings.GoogleClientSecret = strings.TrimSpace(rawGoogleClientSecret)
 	settings.GoogleFolder = firstNonEmptyBackupString(strings.TrimSpace(rawGoogleFolder), defaultBackupGoogleFolder)
 	settings.GoogleToken = parseGoogleDriveTokenFromStore(rawGoogleToken)
+	settings.WebDAV.Enabled, _ = rawWebDAV["enabled"].(bool)
+	settings.WebDAV.URL, _ = rawWebDAV["url"].(string)
+	settings.WebDAV.Folder, _ = rawWebDAV["folder"].(string)
+	settings.WebDAV.Username, _ = rawWebDAV["username"].(string)
+	settings.WebDAV.Password, _ = rawWebDAV["password"].(string)
 	return settings
 }
 
-func setBackupSettings(enabled bool, rawLocalDir string, rawSourceDirs []string, googleClientID string, googleClientSecret string, googleFolder string) (backupSettings, error) {
+func setBackupSettings(enabled bool, rawLocalDir string, rawSourceDirs []string, googleClientID string, googleClientSecret string, googleFolder string, webDAV *webDAVBackupSettings) (backupSettings, error) {
 	if Store == nil {
 		return backupSettings{}, fmt.Errorf("store is not initialized")
 	}
@@ -68,12 +84,29 @@ func setBackupSettings(enabled bool, rawLocalDir string, rawSourceDirs []string,
 	clientID := strings.TrimSpace(googleClientID)
 	clientSecret := strings.TrimSpace(googleClientSecret)
 	folder := normalizeGoogleDriveFolderPath(googleFolder)
+	current := getBackupSettings()
 	if enabled {
 		if clientID == "" {
 			return backupSettings{}, fmt.Errorf("google client id is required when backup is enabled")
 		}
-		if !getBackupSettings().GoogleToken.HasRefreshToken() {
+		if !current.GoogleToken.HasRefreshToken() {
 			return backupSettings{}, fmt.Errorf("google drive is not authorized")
+		}
+	}
+	if webDAV != nil {
+		webDAV.URL = strings.TrimSpace(webDAV.URL)
+		webDAV.Username = strings.TrimSpace(webDAV.Username)
+		if webDAV.Password == "" && webDAV.URL != "" && webDAV.URL == current.WebDAV.URL && webDAV.Username == current.WebDAV.Username {
+			webDAV.Password = current.WebDAV.Password
+		}
+		webDAV.Folder, err = normalizeWebDAVBackupFolder(webDAV.Folder)
+		if err != nil {
+			return backupSettings{}, err
+		}
+		if webDAV.URL != "" || webDAV.Enabled {
+			if _, err := parseWebDAVBackupURL(*webDAV); err != nil {
+				return backupSettings{}, err
+			}
 		}
 	}
 
@@ -84,6 +117,12 @@ func setBackupSettings(enabled bool, rawLocalDir string, rawSourceDirs []string,
 	Store.Data[backupGoogleClientIDStoreField] = clientID
 	Store.Data[backupGoogleClientSecretStoreField] = clientSecret
 	Store.Data[backupGoogleFolderStoreField] = folder
+	if webDAV != nil {
+		Store.Data[backupWebDAVStoreField] = map[string]any{
+			"enabled": webDAV.Enabled, "url": webDAV.URL, "folder": webDAV.Folder,
+			"username": webDAV.Username, "password": webDAV.Password,
+		}
+	}
 	Store.mu.Unlock()
 
 	if err := Store.Save(); err != nil {

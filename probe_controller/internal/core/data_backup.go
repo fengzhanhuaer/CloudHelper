@@ -2,6 +2,7 @@ package core
 
 import (
 	"archive/zip"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +18,32 @@ import (
 type backupArchive struct {
 	path    string
 	modTime time.Time
+}
+
+type remoteBackupArchive struct {
+	ID      string
+	ModTime time.Time
+}
+
+func selectRemoteBackupArchivesToDelete(archives []remoteBackupArchive, now time.Time) []remoteBackupArchive {
+	sorted := append([]remoteBackupArchive(nil), archives...)
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].ModTime.After(sorted[j].ModTime) })
+	kept := make(map[string]int)
+	seen := make(map[string]bool)
+	var expired []remoteBackupArchive
+	for _, archive := range sorted {
+		if seen[archive.ID] {
+			continue
+		}
+		seen[archive.ID] = true
+		bucket := backupTimeBucket(archive.ModTime, now)
+		if bucket != "" && kept[bucket] < backupKeepPerTimeCategory {
+			kept[bucket]++
+			continue
+		}
+		expired = append(expired, archive)
+	}
+	return expired
 }
 
 type controllerBackupRuntimeStatus struct {
@@ -186,11 +213,14 @@ func autoBackupControllerData() error {
 		return err
 	}
 
-	if err := uploadControllerBackupArchiveToGoogleDrive(archivePath, settings); err != nil {
-		return err
+	googleErr := uploadControllerBackupArchiveToGoogleDrive(archivePath, settings)
+	if googleErr != nil {
+		googleErr = fmt.Errorf("Google Drive: %w", googleErr)
 	}
-
-	return nil
+	if !settings.WebDAV.Enabled {
+		return googleErr
+	}
+	return errors.Join(googleErr, uploadWebDAVBackupArchive(context.Background(), archivePath, settings.WebDAV))
 }
 
 func uploadControllerBackupArchiveToGoogleDrive(archivePath string, settings backupSettings) error {
