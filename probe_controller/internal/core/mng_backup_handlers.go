@@ -138,7 +138,7 @@ func mngBackupRunHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	triggerAutoBackupControllerDataAsync("mng_manual")
+	triggerAutoBackupControllerDataAsync(manualControllerBackup)
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"accepted": true,
 		"runtime":  getControllerBackupRuntimeStatus(),

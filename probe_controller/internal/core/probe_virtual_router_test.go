@@ -247,7 +247,45 @@ func TestProbeVirtualRouterFakeIPLibraryDoesNotBatchRenewOnMaintenance(t *testin
 	}
 }
 
+func expectNoControllerBackup(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	var previousPending bool
+	var previousSource string
+	for {
+		backupAsyncMu.Lock()
+		if !backupAsyncRunning {
+			backupAsyncRunning = true
+			previousPending, previousSource = backupAsyncPending, backupAsyncPendingSource
+			backupAsyncPending, backupAsyncPendingSource = false, ""
+			backupAsyncMu.Unlock()
+			break
+		}
+		backupAsyncMu.Unlock()
+		if time.Now().After(deadline) {
+			t.Fatal("existing backup did not finish")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	oldStore := Store
+	if Store == nil {
+		Store = NewDataStoreForTest(filepath.Join(t.TempDir(), "store.json"))
+	}
+	t.Cleanup(func() {
+		backupAsyncMu.Lock()
+		pending := backupAsyncPending
+		backupAsyncRunning = false
+		backupAsyncPending, backupAsyncPendingSource = previousPending, previousSource
+		Store = oldStore
+		backupAsyncMu.Unlock()
+		if pending {
+			t.Error("Fake IP runtime update scheduled a full backup")
+		}
+	})
+}
+
 func TestProbeRouteFakeIPResolveHandlerPersistsLibrary(t *testing.T) {
+	expectNoControllerBackup(t)
 	t.Setenv("PROBE_TRUSTED_PROXY_CIDRS", "192.0.2.0/24")
 	oldRouteStore := ProbeRouteConfigStore
 	oldProbeStore := ProbeStore
@@ -340,6 +378,7 @@ func TestAuthorizedProbeVirtualRouterFakeIPRuleRejectsClientRuleOverride(t *test
 }
 
 func TestProbeRouteFakeIPRenewHandlerRenewsOnlyReportedDomains(t *testing.T) {
+	expectNoControllerBackup(t)
 	t.Setenv("PROBE_TRUSTED_PROXY_CIDRS", "192.0.2.0/24")
 	oldRouteStore := ProbeRouteConfigStore
 	oldProbeStore := ProbeStore
@@ -411,6 +450,7 @@ func TestProbeRouteFakeIPRenewHandlerRenewsOnlyReportedDomains(t *testing.T) {
 }
 
 func TestProbeRouteFakeIPResolveHandlerRenewsOnFakeIPLookup(t *testing.T) {
+	expectNoControllerBackup(t)
 	t.Setenv("PROBE_TRUSTED_PROXY_CIDRS", "192.0.2.0/24")
 	oldRouteStore := ProbeRouteConfigStore
 	oldProbeStore := ProbeStore
@@ -483,6 +523,7 @@ func TestProbeRouteFakeIPResolveHandlerRenewsOnFakeIPLookup(t *testing.T) {
 }
 
 func TestMngLinkVirtualRouterFakeIPResetHandlerDoesNotDispatchRouteConfigSync(t *testing.T) {
+	expectNoControllerBackup(t)
 	oldRouteStore := ProbeRouteConfigStore
 	oldProbeStore := ProbeStore
 	t.Cleanup(func() {

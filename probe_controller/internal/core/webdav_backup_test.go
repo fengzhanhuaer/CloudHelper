@@ -30,7 +30,14 @@ func TestWebDAVBackupUsesSharedArchiveAndRetention(t *testing.T) {
 	oldStore := Store
 	storePath := filepath.Join(t.TempDir(), "store.json")
 	Store = NewDataStoreForTest(storePath)
-	t.Cleanup(func() { Store = oldStore })
+	t.Cleanup(func() {
+		backupAsyncMu.Lock()
+		defer backupAsyncMu.Unlock()
+		cancelGlobalTask(controllerBackupJobKey)
+		backupAsyncPending, backupAsyncPendingSource = false, ""
+		backupAutoScheduledAt, backupAutoScheduledPath = time.Time{}, ""
+		Store = oldStore
+	})
 	source, local := t.TempDir(), t.TempDir()
 	Store.Data[backupLocalDirStoreField] = local
 	Store.Data[backupSourceDirsStoreField] = []string{source}
@@ -125,5 +132,34 @@ func TestWebDAVBackupUsesSharedArchiveAndRetention(t *testing.T) {
 	}
 	if status := getControllerBackupRuntimeStatus(); status.LastStatus != "ok" {
 		t.Fatalf("backup triggered by settings save failed: %s", status.LastError)
+	}
+	lastAutomatic := getControllerBackupRuntimeStatus().LastArchive
+	triggerAutoBackupControllerDataAsync("probe_route_config_store_save")
+	backupAsyncMu.Lock()
+	startedAnother := backupAsyncRunning
+	backupAsyncMu.Unlock()
+	if startedAnother {
+		t.Fatal("a second automatic backup started within 24 hours")
+	}
+	resp = httptest.NewRecorder()
+	mngBackupRunHandler(resp, httptest.NewRequest(http.MethodPost, "/mng/api/backup/run", nil))
+	if resp.Code != http.StatusAccepted {
+		t.Fatalf("manual backup returned %d", resp.Code)
+	}
+	deadline = time.Now().Add(5 * time.Second)
+	for {
+		backupAsyncMu.Lock()
+		running := backupAsyncRunning
+		backupAsyncMu.Unlock()
+		if !running {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("manual backup did not finish")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if status := getControllerBackupRuntimeStatus(); status.LastSource != "mng_manual" || status.LastStatus != "ok" || status.LastArchive == lastAutomatic {
+		t.Fatalf("manual backup did not run during the automatic cooldown: %+v", status)
 	}
 }

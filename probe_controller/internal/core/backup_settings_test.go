@@ -31,6 +31,24 @@ func TestNormalizeBackupSourceDirsForStoreDedupesAndAbsolutizes(t *testing.T) {
 	}
 }
 
+func TestAutomaticBackupIntervalSurvivesRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".cache", "controller-auto-backup-start")
+	first := time.Date(2026, 11, 29, 6, 0, 0, 1, time.UTC)
+	if next, err := reserveAutomaticControllerBackup(path, first); err != nil || !next.IsZero() {
+		t.Fatalf("first backup reservation = %v, %v", next, err)
+	}
+	eligible := first.Add(24 * time.Hour)
+	if next, err := reserveAutomaticControllerBackup(path, eligible.Add(-time.Nanosecond)); err != nil || !next.Equal(eligible) {
+		t.Fatalf("automatic backup cooldown = %v, %v, want %v", next, err, eligible)
+	}
+	if next, err := reserveAutomaticControllerBackup(path, eligible); err != nil || !next.IsZero() {
+		t.Fatalf("automatic backup at 24 hours = %v, %v", next, err)
+	}
+	if next, err := reserveAutomaticControllerBackup(path, eligible.Add(time.Hour)); err != nil || !next.Equal(eligible.Add(24*time.Hour)) {
+		t.Fatalf("second reservation was not persisted: %v, %v", next, err)
+	}
+}
+
 func TestNormalizeBackupSourceDirsRejectsBackupOverlap(t *testing.T) {
 	base := t.TempDir()
 	source := filepath.Join(base, "source")

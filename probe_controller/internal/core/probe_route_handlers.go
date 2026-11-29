@@ -109,7 +109,7 @@ func ProbeRouteFakeIPResolveHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if changed {
-			if err := ProbeRouteConfigStore.Save(); err != nil {
+			if err := ProbeRouteConfigStore.SaveWithoutAutoBackup(); err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
 			}
@@ -131,7 +131,7 @@ func ProbeRouteFakeIPResolveHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if changed {
-		if err := ProbeRouteConfigStore.Save(); err != nil {
+		if err := ProbeRouteConfigStore.SaveWithoutAutoBackup(); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
@@ -175,7 +175,7 @@ func ProbeRouteFakeIPRenewHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if changed {
-		if err := ProbeRouteConfigStore.Save(); err != nil {
+		if err := ProbeRouteConfigStore.SaveWithoutAutoBackup(); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}

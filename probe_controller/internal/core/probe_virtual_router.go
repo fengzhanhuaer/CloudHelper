@@ -1169,7 +1169,7 @@ func resetProbeVirtualRouterFakeIPLibrary() (probeVirtualRouterFakeIPLibrary, er
 	bumpProbeVirtualRouterFakeIPLibraryVersion(&library, now)
 	ProbeRouteConfigStore.data.VirtualRouterFakeIP = library
 	ProbeRouteConfigStore.mu.Unlock()
-	if err := ProbeRouteConfigStore.Save(); err != nil {
+	if err := ProbeRouteConfigStore.SaveWithoutAutoBackup(); err != nil {
 		return library, err
 	}
 	return library, nil
@@ -1186,7 +1186,7 @@ func reconcileProbeVirtualRouterFakeIPLibraryBestEffort() bool {
 	if !changed {
 		return false
 	}
-	if err := ProbeRouteConfigStore.Save(); err != nil {
+	if err := ProbeRouteConfigStore.SaveWithoutAutoBackup(); err != nil {
 		logControllerWarnf("failed to persist virtual router fake ip maintenance: %v", err)
 		return false
 	}

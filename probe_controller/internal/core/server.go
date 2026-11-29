@@ -17,6 +17,9 @@ func Run() {
 	}
 	serverStartTime = time.Now()
 
+	backupAsyncMu.Lock()
+	backupAutoSuspended = true
+	backupAsyncMu.Unlock()
 	initStore()
 	initProbeCertificateManager()
 	initControllerScheduler()
@@ -33,7 +36,7 @@ func Run() {
 	initAuth()
 	initMngAuth()
 	initProbeReportIntervalControl()
-	triggerAutoBackupControllerDataAsync("startup")
+	triggerAutoBackupControllerDataAsync(startupControllerBackup)
 
 	mux := NewMux()
 	handler := enforceSensitiveTransportMiddleware(enforceProbeScopeMiddleware(mux))

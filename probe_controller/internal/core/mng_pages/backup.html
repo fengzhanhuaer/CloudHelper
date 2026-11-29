@@ -247,6 +247,7 @@
         rt.last_source ? `来源：${rt.last_source}` : '',
         rt.last_started_at ? `开始：${rt.last_started_at}` : '',
         rt.last_finished_at ? `结束：${rt.last_finished_at}` : '',
+        rt.next_auto_at ? `自动备份排队至 ${new Date(rt.next_auto_at).toLocaleString()}` : '',
         rt.last_error ? `错误：${rt.last_error}` : '',
       ].filter(Boolean);
       setStatus(lines.join('\n') || '备份状态已刷新', rt.last_error ? 'err' : (rt.running ? 'warn' : 'ok'));

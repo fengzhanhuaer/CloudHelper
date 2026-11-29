@@ -54,6 +54,7 @@ type controllerBackupRuntimeStatus struct {
 	LastStartedAt  string `json:"last_started_at"`
 	LastFinishedAt string `json:"last_finished_at"`
 	LastArchive    string `json:"last_archive"`
+	NextAutoAt     string `json:"next_auto_at,omitempty"`
 }
 
 const (
@@ -61,55 +62,133 @@ const (
 	backupArchivePrefix       = "controller-data-"
 	backupArchiveDateTimeFmt  = "20060102-150405.000000000"
 	backupKeepPerTimeCategory = 3
+	controllerBackupInterval  = 24 * time.Hour
+	controllerBackupJobKey    = "controller.backup.deferred"
+	manualControllerBackup    = "mng_manual"
+	startupControllerBackup   = "startup"
 )
 
 var (
-	backupAsyncMu      sync.Mutex
-	backupAsyncRunning bool
-	backupAsyncPending bool
+	backupAsyncMu            sync.Mutex
+	backupAsyncRunning       bool
+	backupAsyncPending       bool
+	backupAsyncPendingSource string
+	backupManualPending      bool
+	backupAutoScheduledAt    time.Time
+	backupAutoScheduledPath  string
+	backupAutoSuspended      bool
 
 	controllerBackupStatusMu sync.Mutex
 	controllerBackupStatus   = controllerBackupRuntimeStatus{LastStatus: "idle"}
 )
 
 func triggerAutoBackupControllerDataAsync(source string) {
+	source = strings.TrimSpace(source)
+	if source == "" {
+		source = "unspecified"
+	}
 	backupAsyncMu.Lock()
-	if backupAsyncRunning {
+	defer backupAsyncMu.Unlock()
+	if source == manualControllerBackup {
+		backupManualPending = true
+	} else {
+		if Store == nil {
+			return
+		}
+		if source == startupControllerBackup {
+			backupAutoSuspended = false
+		}
+		if !backupAsyncPending {
+			backupAsyncPendingSource = source
+		}
 		backupAsyncPending = true
-		backupAsyncMu.Unlock()
+	}
+	startPendingControllerBackupLocked()
+}
+
+func startPendingControllerBackupLocked() {
+	if backupAsyncRunning {
 		return
 	}
+	source := manualControllerBackup
+	if backupManualPending {
+		backupManualPending = false
+	} else {
+		if backupAutoSuspended || !backupAsyncPending || Store == nil {
+			return
+		}
+		now := time.Now()
+		path := filepath.Join(filepath.Dir(Store.path), ".cache", "controller-auto-backup-start")
+		if path == backupAutoScheduledPath && now.Before(backupAutoScheduledAt) {
+			return
+		}
+		next, err := reserveAutomaticControllerBackup(path, now)
+		if err != nil {
+			log.Printf("warning: automatic controller backup scheduling failed: %v", err)
+			markControllerBackupFinished(err)
+			next = now.Add(time.Minute)
+		}
+		if !next.IsZero() {
+			backupAutoScheduledAt = next
+			backupAutoScheduledPath = path
+			scheduleGlobalTask(controllerBackupJobKey, next, 0, func(context.Context) {
+				backupAsyncMu.Lock()
+				defer backupAsyncMu.Unlock()
+				startPendingControllerBackupLocked()
+			})
+			return
+		}
+		backupAutoScheduledAt = time.Time{}
+		backupAutoScheduledPath = ""
+		source = backupAsyncPendingSource
+		backupAsyncPending = false
+		backupAsyncPendingSource = ""
+	}
 	backupAsyncRunning = true
-	backupAsyncMu.Unlock()
-
+	markControllerBackupStarted(source)
 	go runAutoBackupControllerDataAsync(source)
 }
 
+// Reserve before starting work so a restart or a failed upload cannot repeat
+// an automatic full backup within the next 24 hours.
+func reserveAutomaticControllerBackup(path string, now time.Time) (time.Time, error) {
+	raw, err := os.ReadFile(path)
+	if err == nil {
+		last, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(string(raw)))
+		if err != nil {
+			return time.Time{}, fmt.Errorf("invalid automatic backup timestamp: %w", err)
+		}
+		if next := last.Add(controllerBackupInterval); now.Before(next) {
+			return next, nil
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return time.Time{}, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return time.Time{}, err
+	}
+	file, err := os.CreateTemp(filepath.Dir(path), ".auto-backup-*.tmp")
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer os.Remove(file.Name())
+	_, writeErr := io.WriteString(file, now.UTC().Format(time.RFC3339Nano))
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		return time.Time{}, err
+	}
+	return time.Time{}, os.Rename(file.Name(), path)
+}
+
 func runAutoBackupControllerDataAsync(source string) {
-	currentSource := strings.TrimSpace(source)
-	if currentSource == "" {
-		currentSource = "unspecified"
+	err := autoBackupControllerData()
+	markControllerBackupFinished(err)
+	if err != nil {
+		log.Printf("warning: async controller backup failed (%s): %v", source, err)
 	}
-
-	for {
-		markControllerBackupStarted(currentSource)
-		if err := autoBackupControllerData(); err != nil {
-			markControllerBackupFinished(err)
-			log.Printf("warning: async controller backup failed (%s): %v", currentSource, err)
-		} else {
-			markControllerBackupFinished(nil)
-		}
-
-		backupAsyncMu.Lock()
-		if !backupAsyncPending {
-			backupAsyncRunning = false
-			backupAsyncMu.Unlock()
-			return
-		}
-		backupAsyncPending = false
-		backupAsyncMu.Unlock()
-		currentSource = "coalesced"
-	}
+	backupAsyncMu.Lock()
+	defer backupAsyncMu.Unlock()
+	backupAsyncRunning = false
+	startPendingControllerBackupLocked()
 }
 
 func markControllerBackupStarted(source string) {
@@ -169,9 +248,15 @@ func markControllerBackupAuthRenewalFailed(err error) {
 }
 
 func getControllerBackupRuntimeStatus() controllerBackupRuntimeStatus {
+	backupAsyncMu.Lock()
+	defer backupAsyncMu.Unlock()
 	controllerBackupStatusMu.Lock()
 	defer controllerBackupStatusMu.Unlock()
-	return controllerBackupStatus
+	status := controllerBackupStatus
+	if !backupAutoScheduledAt.IsZero() {
+		status.NextAutoAt = backupAutoScheduledAt.UTC().Format(time.RFC3339)
+	}
+	return status
 }
 
 func autoBackupControllerData() error {
