@@ -39,7 +39,7 @@ GitHub Actions 随 Probe Node 同一版本发布 AX56U V2 的 `cloudhelper-asus5
 AX56U V2 可以主动发起双槽位 QUIC 连接，监听仍使用 TCP/TLS。主控的 `auto` 优先 QUIC 并允许回退到 TCP/TLS，`http2` 使用原有 TCP/TLS，`http3` 要求监听端支持 QUIC。首次安装含 QUIC 的包请用软件中心手动安装，旧版升级器有 2 MiB 和固定文件清单限制。
 
 ```sh
-docker build -f router_plugin/Dockerfile.ci -t cloudhelper-router-ci router_plugin
+docker build --secret id=ubuntu-ca,src=/etc/ssl/certs/ca-certificates.crt -f router_plugin/Dockerfile.ci -t cloudhelper-router-ci router_plugin
 mkdir -p /tmp/chvr-sdk /tmp/chvr-inputs
 docker run --rm -v "$PWD/router_plugin:/module" -v /tmp/chvr-sdk:/sdk -v /tmp/chvr-inputs:/inputs cloudhelper-router-ci python3 tools/prepare-ci.py /sdk --cache /inputs
 mkdir -p router_plugin/bin/arm

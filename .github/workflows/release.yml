@@ -389,7 +389,7 @@ jobs:
           key: asus-sdk-v1-${{ hashFiles('router_plugin/ci-inputs.lock.json', 'router_plugin/tools/prepare-ci.py') }}
 
       - name: Build Public Plugin Build Environment
-        run: docker build -f router_plugin/Dockerfile.ci -t cloudhelper-router-ci router_plugin
+        run: docker build --secret id=ubuntu-ca,src=/etc/ssl/certs/ca-certificates.crt -f router_plugin/Dockerfile.ci -t cloudhelper-router-ci router_plugin
 
       - name: Prepare Public SDK and Four Exact Firmware Fixtures
         env:
