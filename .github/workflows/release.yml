@@ -410,7 +410,7 @@ jobs:
       - name: Build AX56U V2 QUIC Carrier
         run: |
           mkdir -p router_plugin/bin/arm
-          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go -C probe_node build +            -trimpath -ldflags '-s -w' -o ../router_plugin/bin/arm/quic-carrier ./cmd/router-quic
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go -C probe_node build -trimpath -ldflags '-s -w' -o ../router_plugin/bin/arm/quic-carrier ./cmd/router-quic
 
       - name: Build and Verify AX56U V2 Plugin Package
         env:

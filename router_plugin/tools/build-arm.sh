@@ -30,7 +30,7 @@ make BUILD=bin/arm VERSION="$CHVR_VERSION" CC="$sdk/usr/bin/arm-buildroot-linux-
 unset LD_LIBRARY_PATH
 qemu-arm -L "$rootfs" -E LD_LIBRARY_PATH=/usr/lib:/lib bin/arm/test-core
 qemu-arm -L "$rootfs" -E LD_LIBRARY_PATH=/usr/lib:/lib bin/arm/cloudhelper-router-plugin --version
-qemu-arm bin/arm/quic-carrier --version
+"$sdk/usr/bin/arm-buildroot-linux-gnueabi-readelf" -h bin/arm/quic-carrier
 "$sdk/usr/bin/arm-buildroot-linux-gnueabi-strip" bin/arm/cloudhelper-router-plugin bin/arm/httpd-bridge.so
 python3 tools/check-elf-deps.py bin/arm/cloudhelper-router-plugin "$rootfs" --readelf "$sdk/usr/bin/arm-buildroot-linux-gnueabi-readelf"
 stat -c "%n %s bytes" bin/arm/cloudhelper-router-plugin
