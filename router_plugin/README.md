@@ -36,10 +36,14 @@ TLS SNI 嗅探使用独立开关 `tls_sni_enabled`，默认关闭，不依赖 DN
 
 GitHub Actions 随 Probe Node 同一版本发布 AX56U V2 的 `cloudhelper-asus56uv2-jffs.tar.gz` 和清单。BE86U 停止后续打包和发布，已有版本和兼容源码保留；其固件 ABI 仍用于回归验证。`ci-inputs.lock.json` 固定公开 SDK 和回归镜像的大小与 SHA256；不依赖开发机目录，不上传厂商二进制到仓库。首次构建准备 SDK，之后复用缓存。可独立复现：
 
+AX56U V2 可以主动发起双槽位 QUIC 连接，监听仍使用 TCP/TLS。主控的 `auto` 优先 QUIC 并允许回退到 TCP/TLS，`http2` 使用原有 TCP/TLS，`http3` 要求监听端支持 QUIC。首次安装含 QUIC 的包请用软件中心手动安装，旧版升级器有 2 MiB 和固定文件清单限制。
+
 ```sh
 docker build -f router_plugin/Dockerfile.ci -t cloudhelper-router-ci router_plugin
 mkdir -p /tmp/chvr-sdk /tmp/chvr-inputs
 docker run --rm -v "$PWD/router_plugin:/module" -v /tmp/chvr-sdk:/sdk -v /tmp/chvr-inputs:/inputs cloudhelper-router-ci python3 tools/prepare-ci.py /sdk --cache /inputs
+mkdir -p router_plugin/bin/arm
+CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go -C probe_node build -trimpath -ldflags '-s -w' -o ../router_plugin/bin/arm/quic-carrier ./cmd/router-quic
 docker run --rm -v "$PWD/router_plugin:/module" -v /tmp/chvr-sdk:/sdk -e CHVR_CI_SDK=/sdk -e CHVR_VERSION=v0.4.69-dev cloudhelper-router-ci bash tools/build-ci.sh
 ```
 

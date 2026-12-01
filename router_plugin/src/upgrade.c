@@ -49,7 +49,9 @@ static int upgrade_spawn(pid_t *pid,const char *path,char *const argv[],int outp
 #define UPGRADE_REPO "fengzhanhuaer/CloudHelper"
 static const char *members[]={"checksums","device-profile","install.sh","manifest.json","release-id",
  "payload/cloudhelper-router-plugin","payload/service","payload/httpd-bridge.so","payload/web/VirtualRouter.asp",
- ".valid","webs/Module_cloudhelper.asp","scripts/uninstall_cloudhelper.sh"};
+ ".valid","webs/Module_cloudhelper.asp","scripts/uninstall_cloudhelper.sh","payload/quic-carrier"};
+#define PACKAGE_MEMBERS (sizeof(members)/sizeof(members[0]))
+#define PACKAGE_LEGACY_REQUIRED ((1u<<(PACKAGE_MEMBERS-1))-1)
 typedef struct {
  vr_service *service;vr_config config;unsigned generation;int check_only,direct,lock;
  char directory[80],version[64],iface[16];
@@ -138,10 +140,10 @@ int vr_upgrade_unpack(const char *archive,const char *directory,const char *prof
   unsigned sum=0;for(size_t i=0;i<512;i++)sum+=(i>=148&&i<156)?32:h[i];
   char field[13],*end;memcpy(field,h+148,8);field[8]=0;unsigned long expected=strtoul(field,&end,8);
   if(sum!=expected||(*end&&*end!=' ')||h[345]||h[157]||(h[156]&&h[156]!='0')||!memchr(h,0,100)||strncmp((char *)h,"cloudhelper/",12)){bad=1;break;}
-  size_t index=12;for(size_t i=0;i<12;i++)if(!strcmp((char *)h+12,members[i]))index=i;
-  if(index==12||(seen&(1u<<index))){bad=1;break;}seen|=1u<<index;
+  size_t index=PACKAGE_MEMBERS;for(size_t i=0;i<PACKAGE_MEMBERS;i++)if(!strcmp((char *)h+12,members[i]))index=i;
+  if(index==PACKAGE_MEMBERS||(seen&(1u<<index))){bad=1;break;}seen|=1u<<index;
   memcpy(field,h+124,12);field[12]=0;unsigned long length=strtoul(field,&end,8);
-  if((*end&&*end!=' ')||length>VR_UPGRADE_PACKAGE_MAX||total+length>4u*1024u*1024u){bad=1;break;}total+=length;
+  if((*end&&*end!=' ')||length>VR_UPGRADE_PACKAGE_MAX||total+length>VR_UPGRADE_PACKAGE_MAX){bad=1;break;}total+=length;
   snprintf(path,sizeof(path),"%s/cloudhelper/%s",directory,members[index]);
   int out=open(path,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);if(out<0){bad=1;break;}
   size_t left=(size_t)length;while(left&&!bad){unsigned char block[512];size_t take=left>512?512:left;
@@ -154,11 +156,13 @@ int vr_upgrade_unpack(const char *archive,const char *directory,const char *prof
  while(!bad&&(k=read(pipefd[0],b,sizeof(b)))>0){padding+=(size_t)k;if(padding>16384)bad=1;for(ssize_t i=0;i<k;i++)if(b[i])bad=1;}
  if(bad)kill(pid,SIGTERM);
  close(pipefd[0]);while(waitpid(pid,&status,0)<0&&errno==EINTR){}
- if(!WIFEXITED(status)||WEXITSTATUS(status)||seen!=4095)bad=1;
+ if(!WIFEXITED(status)||WEXITSTATUS(status)||(seen&PACKAGE_LEGACY_REQUIRED)!=PACKAGE_LEGACY_REQUIRED)bad=1;
  snprintf(path,sizeof(path),"%s/cloudhelper/device-profile",directory);char p[32];size_t used;
  if(!bad&&(vr_read_file(path,p,sizeof(p)-1,&used)||used!=strlen(profile)+1||memcmp(p,profile,strlen(profile))||p[used-1]!='\n'))bad=1;
  snprintf(path,sizeof(path),"%s/cloudhelper/payload/cloudhelper-router-plugin",directory);if(!bad&&chmod(path,0700))bad=1;
  snprintf(path,sizeof(path),"%s/cloudhelper/payload/service",directory);if(!bad&&chmod(path,0700))bad=1;
+ snprintf(path,sizeof(path),"%s/cloudhelper/payload/quic-carrier",directory);
+ if(!bad&&(seen&(1u<<(PACKAGE_MEMBERS-1)))&&chmod(path,0700))bad=1;
  if(bad)snprintf(err,n,"invalid, incomplete or incompatible router package");
  return bad?-1:0;
 }
@@ -302,7 +306,7 @@ static CURLcode fetch(upgrade_job *job,const char *remote,transfer *t)
 
 static void cleanup(const char *dir)
 {
- char p[512];for(size_t i=0;i<12;i++){snprintf(p,sizeof(p),"%s/cloudhelper/%s",dir,members[i]);unlink(p);}
+ char p[512];for(size_t i=0;i<PACKAGE_MEMBERS;i++){snprintf(p,sizeof(p),"%s/cloudhelper/%s",dir,members[i]);unlink(p);}
  const char *paths[]={"cloudhelper/payload/web","cloudhelper/payload","cloudhelper/webs","cloudhelper/scripts","cloudhelper"};
  for(size_t i=0;i<5;i++){snprintf(p,sizeof(p),"%s/%s",dir,paths[i]);rmdir(p);}
  snprintf(p,sizeof(p),"%s/package.tar.gz",dir);unlink(p);snprintf(p,sizeof(p),"%s/job.json",dir);unlink(p);rmdir(dir);

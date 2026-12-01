@@ -168,7 +168,7 @@ func snapshotMobileVRouteRelayReports(configDir string) []mobileProbeRouteRelayR
 			RouteName:  strings.TrimSpace(rule.Name),
 			RouteType:  mobileProbeVirtualRouterRuntimeRole,
 			Role:       mobileProbeVirtualRouterRuntimeRole,
-			RouteLayer: routewire.DirectTransport,
+			RouteLayer: routewire.CarrierMode(rule.RouteLayer),
 			UpdatedAt:  now,
 			VirtualRouter: &mobileProbeVirtualRouterRuntimeStats{
 				TUNDataPlane: mobileVRouteVPNRuntimeRunning(),
@@ -261,7 +261,7 @@ func applyMobileVRouteCarrierReport(item *mobileProbeRouteRelayReportItem, carri
 	if item.NextState == nil {
 		item.NextState = &mobileProbeRouteRelayProtocolStateSnapshot{
 			Endpoint:         net.JoinHostPort(strings.TrimSpace(carrier.plan.RelayHost), strconv.Itoa(carrier.plan.RelayPort)),
-			SelectedProtocol: routewire.DirectTransport,
+			SelectedProtocol: routewire.CarrierTransport(carrier.conn),
 			SelectionReason:  "mobile_vroute_connected",
 			UpdatedAt:        firstNonEmptyString(lastActivityAt, now),
 		}

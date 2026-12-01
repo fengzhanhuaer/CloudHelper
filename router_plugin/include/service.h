@@ -17,6 +17,8 @@ typedef struct {
     unsigned generation;
     int stop;
     char config_path[512],csrf[49];
+    char quic_socket[108];
+    pid_t quic_pid;
     json_object *status,*measurement,*pending_policy,*upgrade;
     pthread_t upgrade_thread;
     int upgrade_joinable;
@@ -41,5 +43,6 @@ json_object *vr_service_logs(vr_service *s);
 void vr_service_status(vr_service *s,json_object *owned_status,unsigned generation);
 void vr_engine_run(vr_service *service,const vr_config *config,unsigned generation);
 int vr_service_run(const char *config_path,const char *socket_path,int cleanup);
+void vr_quic_helper_stop(vr_service *s);
 
 #endif

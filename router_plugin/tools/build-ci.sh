@@ -65,4 +65,5 @@ for profile in ax56uv2 ax56uv2-koolshare be86u be86u-koolcenter;do
     qemu-arm -L "$sdk_root/rootfs/$profile" -E LD_LIBRARY_PATH=/usr/lib:/lib bin/arm/test-network-monitor --empty-tasks
 done
 # BE86U remains an ABI compatibility fixture, but is no longer released.
+qemu-arm bin/arm/quic-carrier --version
 python3 tools/package-jffs.py --profile ax56uv2

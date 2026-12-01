@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/cloudhelper/probe_node/internal/routewire"
 	"io"
 	"net"
 	"net/http"
@@ -24,7 +23,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/cloudhelper/probe_node/internal/routewire"
 	"github.com/cloudhelper/probe_node/internal/tcpwindow"
+	"github.com/quic-go/quic-go"
+	"github.com/quic-go/quic-go/http3"
 )
 
 const (
@@ -175,6 +177,12 @@ type mobileVRouteNegotiatedConn struct {
 	net.Conn
 	multiCarrier bool
 	binaryPath   bool
+}
+
+var mobileVRouteQUICWindows routewire.QUICWindows
+
+func (c *mobileVRouteNegotiatedConn) CarrierTransport() string {
+	return routewire.CarrierTransport(c.Conn)
 }
 
 var mobileVRouteCarrierState = struct {
@@ -1337,7 +1345,7 @@ func snapshotMobileVRouteCarriers() map[string]any {
 			"exit_node":           item.plan.ExitNode,
 			"relay":               net.JoinHostPort(item.plan.RelayHost, strconv.Itoa(item.plan.RelayPort)),
 			"bridge_role":         item.plan.BridgeRole,
-			"layer":               routewire.DirectTransport,
+			"layer":               routewire.CarrierTransport(item.conn),
 			"carrier_slot":        item.plan.CarrierSlot,
 			"carrier_count":       routewire.DirectCarrierSlots,
 			"multi_carrier":       item.multiCarrier,
@@ -1396,7 +1404,7 @@ func dialMobileVRouteCarrier(plan mobileVRouteForwardPlan) (net.Conn, error) {
 	for _, candidate := range candidates {
 		conn, err := dialMobileVRouteCarrierCandidate(plan, candidate)
 		if err == nil {
-			androidLogStore.add("vpn", "info", "vroute TLS carrier connected: route="+plan.RouteID+" path="+strings.Join(plan.Path, ">")+" dial="+candidate.DialHost)
+			androidLogStore.add("vpn", "info", "vroute carrier connected: route="+plan.RouteID+" path="+strings.Join(plan.Path, ">")+" dial="+candidate.DialHost+" transport="+routewire.CarrierTransport(conn))
 			return conn, nil
 		}
 		attempts = append(attempts, candidate.DialHost+": "+err.Error())
@@ -1428,12 +1436,44 @@ func dialMobileVRouteCarrierCandidate(plan mobileVRouteForwardPlan, candidate mo
 	if err != nil {
 		return nil, err
 	}
+	endpoint := net.JoinHostPort(candidate.DialHost, strconv.Itoa(plan.RelayPort))
+	var quicErr error
+	var fallbackKey string
+	mode := routewire.CarrierMode(plan.Layer)
+	if mode != routewire.CarrierHTTP2 {
+		quicRequest := req.Clone(ctx)
+		quicRequest.Method = http.MethodConnect
+		if err := applyMobileVRouteSecretAuthHeaders(quicRequest.Header, plan.RouteID, plan.Rule.Secret, plan.Rule.AuthTicket, plan.LocalNode, quicRequest.Method, quicRequest.URL.Path, plan.BridgeRole); err != nil {
+			return nil, err
+		}
+		quicTLS := tlsConfig.Clone()
+		quicTLS.MinVersion = tls.VersionTLS13
+		quicTLS.NextProtos = []string{http3.NextProtoH3}
+		if mode == routewire.CarrierAuto {
+			fallbackKey = req.URL.Host + "/" + endpoint
+		}
+		var quicStream net.Conn
+		quicStream, quicErr = routewire.OpenWebTransport(ctx, fallbackKey, quicRequest, quicTLS, mobileVRouteQUICWindows.Config(-1), func(ctx context.Context, _ string, config *tls.Config, quicConfig *quic.Config) (*quic.Conn, error) {
+			conn, err := quic.DialAddr(ctx, endpoint, config, quicConfig)
+			if err == nil && !mobileVRouteQUICWindows.Register(conn) {
+				_ = conn.CloseWithError(0, "receive window budget exhausted")
+				return nil, errors.New("QUIC carrier receive window budget exhausted")
+			}
+			return conn, err
+		})
+		if quicErr == nil {
+			return &mobileVRouteNegotiatedConn{Conn: quicStream, multiCarrier: true, binaryPath: true}, nil
+		}
+		if mode == routewire.CarrierHTTP3 || errors.Is(quicErr, routewire.ErrQUICCarrierUnauthorized) {
+			return nil, quicErr
+		}
+	}
 	network := candidate.Network
 	if network == "" {
 		network = "tcp"
 	}
 	dialer := net.Dialer{KeepAlive: mobileRelayTCPKeepAlivePeriod, Control: tcpwindow.Control}
-	tcpConn, err := dialer.DialContext(ctx, network, net.JoinHostPort(candidate.DialHost, strconv.Itoa(plan.RelayPort)))
+	tcpConn, err := dialer.DialContext(ctx, network, endpoint)
 	if err != nil {
 		return nil, err
 	}
@@ -1448,6 +1488,7 @@ func dialMobileVRouteCarrierCandidate(plan mobileVRouteForwardPlan, candidate mo
 		tlsConn.Close()
 		return nil, err
 	}
+	routewire.RememberTLSFallback(fallbackKey, quicErr)
 	return &mobileVRouteNegotiatedConn{Conn: tcpwindow.Carrier(stream, tcpConn), multiCarrier: true, binaryPath: true}, nil
 }
 
@@ -1933,16 +1974,7 @@ func mobileVRouteIPv4PacketTarget(packet []byte) (string, string, bool) {
 }
 
 func normalizeMobileVRouteRelayLayer(layer string) string {
-	switch strings.ToLower(strings.TrimSpace(layer)) {
-	case "websocket", "ws", "http", "https", "http2", "h2":
-		return "websocket"
-	case "websocket-h3", "ws-h3", "h3-websocket", "h3-ws", "h3", "http3", "quic":
-		return "websocket-h3"
-	case "auto", "", "default":
-		return "websocket"
-	default:
-		return strings.ToLower(strings.TrimSpace(layer))
-	}
+	return routewire.CarrierMode(layer)
 }
 
 func mobileVRouteIsCloudflareCopilotDomain(domain string) bool {

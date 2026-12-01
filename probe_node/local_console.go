@@ -2685,6 +2685,7 @@ func probeLocalVirtualRouterRuntimeStatusPayloads() []map[string]any {
 	for _, rt := range runtimes {
 		cfg := rt.cfg
 		endpoint := probeLocalVirtualRouterRuntimeEndpoint(cfg)
+		transport := currentProbeVirtualRouterCarrierTransport(rt)
 		item := map[string]any{
 			"route_id":                   strings.TrimSpace(cfg.routeID),
 			"name":                       strings.TrimSpace(cfg.name),
@@ -2699,10 +2700,10 @@ func probeLocalVirtualRouterRuntimeStatusPayloads() []map[string]any {
 			"peer_port":                  cfg.peerPort,
 			"listen_host":                strings.TrimSpace(cfg.listenHost),
 			"listen_port":                cfg.listenPort,
-			"route_layer":                routewire.DirectTransport,
-			"selected_protocol":          routewire.DirectTransport,
+			"route_layer":                routewire.CarrierMode(cfg.routeLayer),
+			"selected_protocol":          transport,
 			"selected_protocol_endpoint": endpoint,
-			"protocol_text":              routewire.DirectTransport,
+			"protocol_text":              transport,
 			"dialer":                     cfg.dialer,
 			"bridge_role":                probeLocalVirtualRouterRuntimeBridgeRole(cfg),
 			"frame_link_key":             probeVirtualRouterFrameLinkKey(rt, "", "", nil),

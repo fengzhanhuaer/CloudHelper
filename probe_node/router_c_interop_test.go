@@ -7,13 +7,13 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
-	"github.com/cloudhelper/probe_node/internal/routewire"
 	"io"
 	"net"
 	"net/http/httptest"
@@ -24,6 +24,10 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/cloudhelper/probe_node/internal/routewire"
+	"github.com/quic-go/quic-go/http3"
+	"github.com/quic-go/webtransport-go"
 )
 
 // Optional cross-language test, run in the disposable local Linux test container.
@@ -33,12 +37,18 @@ func TestRouterCCarrierWithExistingProbe(t *testing.T) {
 	if binary == "" {
 		t.Skip("set CHVR_CARRIER_TEST to the native C test-carrier executable")
 	}
-	t.Run("CClient", func(t *testing.T) { testRouterCCarrier(t, binary, false) })
-	t.Run("CServer", func(t *testing.T) { testRouterCCarrier(t, binary, true) })
-
+	routerQUIC := os.Getenv("CHVR_QUIC_TEST")
+	t.Run("CClient", func(t *testing.T) { testRouterCCarrier(t, binary, false, routerQUIC, false) })
+	t.Run("CServer", func(t *testing.T) { testRouterCCarrier(t, binary, true, "", false) })
+	t.Run("CClientQUIC", func(t *testing.T) {
+		if routerQUIC == "" {
+			t.Skip("set CHVR_QUIC_TEST to the native router QUIC carrier executable")
+		}
+		testRouterCCarrier(t, binary, false, routerQUIC, true)
+	})
 }
 
-func testRouterCCarrier(t *testing.T, binary string, serverMode bool) {
+func testRouterCCarrier(t *testing.T, binary string, serverMode bool, helper string, enableQUIC bool) {
 	resetProbeVirtualRouterStateForTest()
 	t.Cleanup(resetProbeVirtualRouterStateForTest)
 	t.Cleanup(func() { closeProbeVirtualRouterFrameLinks("C interoperability test") })
@@ -72,12 +82,30 @@ func testRouterCCarrier(t *testing.T, binary string, serverMode bool) {
 		probeVirtualRouterRuntimeState.runtimes = oldRuntimes
 		probeVirtualRouterRuntimeState.mu.Unlock()
 	})
-	server := httptest.NewTLSServer(buildProbeVirtualRouterRelayHandler())
+	server := httptest.NewTLSServer(buildProbeVirtualRouterRelayHandler(nil))
 	t.Cleanup(server.Close)
 	spki := sha256.Sum256(server.Certificate().RawSubjectPublicKeyInfo)
 	rule.ToTLSSPKISHA256 = hex.EncodeToString(spki[:])
 	rule.ToServiceDomain = "127.0.0.1"
 	rule.ToServicePort = server.Listener.Addr().(*net.TCPAddr).Port
+	if helper != "" {
+		rule.RouteLayer = "auto"
+	}
+	if enableQUIC {
+		udp, err := net.ListenPacket("udp4", server.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := server.TLS.Clone()
+		cfg.MinVersion = tls.VersionTLS13
+		cfg.NextProtos = []string{http3.NextProtoH3}
+		quicServer := &webtransport.Server{H3: &http3.Server{TLSConfig: cfg}}
+		routewire.ConfigureWebTransportServer(quicServer)
+		quicServer.H3.Handler = buildProbeVirtualRouterRelayHandler(quicServer)
+		go func() { _ = quicServer.Serve(udp) }()
+		t.Cleanup(func() { _ = udp.Close(); _ = quicServer.Close() })
+		rule.RouteLayer = "http3"
+	}
 	config := probeVirtualRouterConfig{Enabled: true, FakeIPCIDR: "198.18.0.0/15", ProbeIPs: []probeVirtualRouterProbeIP{{NodeID: "7", IP: "198.18.0.7"}, {NodeID: "8", IP: "198.18.0.8"}}, TopologyRules: []probeVirtualRouterTopologyRule{rule}}
 	if !serverMode {
 		// Match controller snapshots: the node port is authoritative; a link may omit it.
@@ -151,7 +179,10 @@ func testRouterCCarrier(t *testing.T, binary string, serverMode bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 75*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binary, path)
-	// Exercise real Probe carrier TX workers on every new TLS connection,
+	if helper != "" {
+		cmd.Env = append(cmd.Environ(), "CHVR_QUIC_HELPER="+helper, "CHVR_QUIC_TEST_SOCKET="+path+".sock")
+	}
+	// Exercise real Probe carrier TX workers on every new connection,
 	// including the replacement session, rather than merely counting sockets.
 	var sender sync.WaitGroup
 	sender.Add(1)

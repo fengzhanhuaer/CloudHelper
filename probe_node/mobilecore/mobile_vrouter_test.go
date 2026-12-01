@@ -919,8 +919,8 @@ func TestMobileVRouteForwardPlanBuildsAdjacentCarrier(t *testing.T) {
 	if plan.RelayHost != "api_copilot_edge.example.com" || plan.RelayPort != 443 {
 		t.Fatalf("relay=%s:%d, want cloudflare host on 443", plan.RelayHost, plan.RelayPort)
 	}
-	if plan.Layer != "websocket" {
-		t.Fatalf("layer=%s, want websocket", plan.Layer)
+	if plan.Layer != routewire.CarrierHTTP2 {
+		t.Fatalf("layer=%s, want http2", plan.Layer)
 	}
 }
 
@@ -945,10 +945,10 @@ func TestMobileVRouteOutboundCarrierPlansIncludeForwardAndReverseRules(t *testin
 	for _, plan := range plans {
 		byNextNode[plan.NextNode] = plan
 	}
-	if plan := byNextNode["17"]; plan.RelayHost != "edge-17.example.com" || plan.RelayPort != 12040 || plan.BridgeRole != mobileVRouteBridgeRoleToNext || plan.Layer != "websocket" {
+	if plan := byNextNode["17"]; plan.RelayHost != "edge-17.example.com" || plan.RelayPort != 12040 || plan.BridgeRole != mobileVRouteBridgeRoleToNext || plan.Layer != routewire.CarrierAuto {
 		t.Fatalf("unexpected forward plan: %+v", plan)
 	}
-	if plan := byNextNode["19"]; plan.RelayHost != "edge-19.example.com" || plan.RelayPort != 12041 || plan.BridgeRole != mobileVRouteBridgeRoleToPrev || plan.Layer != "websocket" {
+	if plan := byNextNode["19"]; plan.RelayHost != "edge-19.example.com" || plan.RelayPort != 12041 || plan.BridgeRole != mobileVRouteBridgeRoleToPrev || plan.Layer != routewire.CarrierAuto {
 		t.Fatalf("unexpected reverse plan: %+v", plan)
 	}
 }
@@ -1556,7 +1556,7 @@ func TestMobileVRouteRelayReportMatchesProbeNodeStatusShape(t *testing.T) {
 	if report.NextNodeID != "17" || report.NextHost != "edge-17.example.com" || report.NextPort != 12041 || report.NextDialMode != "forward" {
 		t.Fatalf("unexpected relay next endpoint: %+v", report)
 	}
-	if report.RouteLayer != "tls-direct" || report.NextState == nil || report.NextState.SelectedProtocol != "tls-direct" {
+	if report.RouteLayer != "auto" || report.NextState == nil || report.NextState.SelectedProtocol != "tls-direct" {
 		t.Fatalf("next state missing selected protocol: %+v", report.NextState)
 	}
 	if report.VirtualRouter == nil || report.VirtualRouter.FramesSent != 7 || report.VirtualRouter.FramesReceived != 5 || report.VirtualRouter.LinkOpenCount != 2 {

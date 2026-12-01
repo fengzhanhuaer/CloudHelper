@@ -236,11 +236,11 @@ void vr_engine_run(vr_service *service,const vr_config *config,unsigned generati
         }
         for(size_t i=0;i<e->link_count;i++) {
             vr_link *l=&e->links[i];
-            if(l->ssl && (l->auth_expires<=time(NULL)||now-l->last_rx>90000))vr_link_close(l,"link authorization or idle timeout");
-            if(l->ssl&&now-l->keepalive_at>=20000) {
+            if(vr_link_live(l) && (l->auth_expires<=time(NULL)||now-l->last_rx>90000))vr_link_close(l,"link authorization or idle timeout");
+            if(vr_link_live(l)&&now-l->keepalive_at>=20000) {
                 if(!vr_link_keepalive(l,VR_KEEPALIVE_PING))l->keepalive_at=now;
             }
-            if(!l->ssl&&!pending_policy)vr_link_dial(l);
+            if(!vr_link_live(l)&&!pending_policy)vr_link_dial(l);
         }
         struct pollfd fds[6+VR_CARRIER_MAX+VR_TCP_POLL_MAX];fds[0]=(struct pollfd){vr_tun_reader_poll_fd(e),vr_carrier_tun_paused(e)?0:POLLIN,0};fds[1]=(struct pollfd){e->lan,POLLIN,0};
         fds[2]=(struct pollfd){e->wan,POLLIN,0};fds[3]=(struct pollfd){e->dns_udp,POLLIN,0};fds[4]=(struct pollfd){e->dns_tcp,POLLIN,0};

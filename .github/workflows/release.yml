@@ -401,6 +401,17 @@ jobs:
             cloudhelper-router-ci python3 tools/prepare-ci.py /sdk --cache /inputs
           sudo chown -R "$(id -u):$(id -g)" "$SDK_DIR"
 
+      - name: Setup Go for the Router QUIC Carrier
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.4'
+          cache-dependency-path: probe_node/go.sum
+
+      - name: Build AX56U V2 QUIC Carrier
+        run: |
+          mkdir -p router_plugin/bin/arm
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go -C probe_node build +            -trimpath -ldflags '-s -w' -o ../router_plugin/bin/arm/quic-carrier ./cmd/router-quic
+
       - name: Build and Verify AX56U V2 Plugin Package
         env:
           CHVR_VERSION: v${{ needs.prepare-release.outputs.new_version }}
@@ -409,11 +420,14 @@ jobs:
           docker run --rm -v "$PWD/router_plugin:/module" -v "$SDK_DIR:/sdk" \
             -e CHVR_CI_SDK=/sdk -e CHVR_VERSION cloudhelper-router-ci bash tools/build-ci.sh
 
-      - name: Setup Go for Router Telemetry Verification
-        uses: actions/setup-go@v7
-        with:
-          go-version: '1.26.4'
-          cache-dependency-path: probe_node/go.sum
+      - name: Verify Plugin Outbound QUIC Against a Probe
+        run: |
+          CGO_ENABLED=0 go -C probe_node build -o ../router_plugin/bin/native/quic-carrier ./cmd/router-quic
+          CGO_ENABLED=0 go -C probe_node test -c -o ../router_plugin/bin/native/go-carrier-interop .
+          docker run --rm --network none -v "$PWD/router_plugin:/module" \
+            -e CHVR_CARRIER_TEST=/module/bin/native/test-carrier \
+            -e CHVR_QUIC_TEST=/module/bin/native/quic-carrier cloudhelper-router-ci \
+            /module/bin/native/go-carrier-interop -test.run '^TestRouterCCarrierWithExistingProbe$' -test.timeout 2m
 
       - name: Verify Router Address Updates Preserve Established Connections
         env:

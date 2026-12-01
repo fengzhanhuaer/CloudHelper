@@ -1506,8 +1506,8 @@
             <td>
               <div class="endpoint-stack">
                 <div class="endpoint-row"><span class="label">入口探针</span><select data-vr-rule-from="${idx}">${virtualRouterNodeOptions(rule.from_node_id)}</select></div>
-                <div class="endpoint-row"><span class="label">协议</span><span>TLS 直传</span></div>
-                <div class="endpoint-hint">主动连接监听探针，不在本端配置监听。</div>
+                <div class="endpoint-row"><label class="label" for="vr-rule-layer-${idx}">协议</label><select id="vr-rule-layer-${idx}" data-vr-rule-layer="${idx}">${['auto', 'http2', 'http3'].map((layer) => `<option value="${layer}" ${normalizeVirtualRouterRouteLayer(rule.route_layer) === layer ? 'selected' : ''}>${layer}</option>`).join('')}</select></div>
+                <div class="endpoint-hint">主动连接监听探针。仅在监听端支持 QUIC 时选择 http3。</div>
               </div>
             </td>
             <td>
@@ -1551,6 +1551,13 @@
           const idx = Number.parseInt(el.getAttribute('data-vr-rule-enabled') || '-1', 10);
           const rules = state.virtualRouter.topology_rules || [];
           if (idx >= 0 && idx < rules.length) rules[idx].enabled = !!el.checked;
+        });
+      });
+      document.querySelectorAll('[data-vr-rule-layer]').forEach((el) => {
+        el.addEventListener('change', () => {
+          const idx = Number.parseInt(el.getAttribute('data-vr-rule-layer') || '-1', 10);
+          const rules = state.virtualRouter.topology_rules || [];
+          if (idx >= 0 && idx < rules.length) rules[idx].route_layer = normalizeVirtualRouterRouteLayer(el.value);
         });
       });
       document.querySelectorAll('[data-vr-rule-from]').forEach((el) => {

@@ -6,6 +6,9 @@ test -d "$task_root/opt-toolchains"
 test -d "$task_root/source/asuswrt/release/src/router"
 build_version="${CHVR_VERSION:-v$(tr -d '\r\n' < "$module_root/../version")-dev}"
 [[ "$build_version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.+-][a-zA-Z0-9.+-]+)?$ ]] || { echo 'Invalid plugin version' >&2;exit 1; }
+mkdir -p "$module_root/bin/arm"
+CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go -C "$module_root/../probe_node" build \
+    -trimpath -ldflags '-s -w' -o "$module_root/bin/arm/quic-carrier" ./cmd/router-quic
 docker run --rm --user 0 --cpus 2 --memory 2g \
     --env "CHVR_VERSION=$build_version" \
     --tmpfs /usr/local:rw,exec,nodev,nosuid,size=2m,mode=1777 \
@@ -27,6 +30,7 @@ make BUILD=bin/arm VERSION="$CHVR_VERSION" CC="$sdk/usr/bin/arm-buildroot-linux-
 unset LD_LIBRARY_PATH
 qemu-arm -L "$rootfs" -E LD_LIBRARY_PATH=/usr/lib:/lib bin/arm/test-core
 qemu-arm -L "$rootfs" -E LD_LIBRARY_PATH=/usr/lib:/lib bin/arm/cloudhelper-router-plugin --version
+qemu-arm bin/arm/quic-carrier --version
 "$sdk/usr/bin/arm-buildroot-linux-gnueabi-strip" bin/arm/cloudhelper-router-plugin bin/arm/httpd-bridge.so
 python3 tools/check-elf-deps.py bin/arm/cloudhelper-router-plugin "$rootfs" --readelf "$sdk/usr/bin/arm-buildroot-linux-gnueabi-readelf"
 stat -c "%n %s bytes" bin/arm/cloudhelper-router-plugin

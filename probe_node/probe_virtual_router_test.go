@@ -58,7 +58,7 @@ func TestProbeVirtualRouterReachableViaCommonNode(t *testing.T) {
 }
 
 func TestProbeVirtualRouterRelayHandlerCamouflagesPublicPaths(t *testing.T) {
-	handler := buildProbeVirtualRouterRelayHandler()
+	handler := buildProbeVirtualRouterRelayHandler(nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	rr := httptest.NewRecorder()

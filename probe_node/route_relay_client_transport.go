@@ -338,7 +338,7 @@ func openProbeVirtualRouterBridgeRelayNetConnWithResolvedHost(routeID string, se
 	return openProbeVirtualRouterBridgeRelayNetConnWithResolvedHostAndSlot(routeID, secret, relayHost, relayPort, layer, bridgeRole, relayDialHost, relayHostHeader, openTimeout, cacheOnSuccess, 0)
 }
 
-func openProbeVirtualRouterBridgeRelayNetConnWithResolvedHostAndSlot(routeID string, secret string, relayHost string, relayPort int, _ string, bridgeRole string, relayDialHost string, relayHostHeader string, openTimeout time.Duration, cacheOnSuccess bool, slot int) (net.Conn, error) {
+func openProbeVirtualRouterBridgeRelayNetConnWithResolvedHostAndSlot(routeID string, secret string, relayHost string, relayPort int, layer string, bridgeRole string, relayDialHost string, relayHostHeader string, openTimeout time.Duration, cacheOnSuccess bool, slot int) (net.Conn, error) {
 	if openTimeout <= 0 {
 		openTimeout = probeRouteRelayDialTimeout + probeRouteRelayResponseReadDeadline
 	}
@@ -370,6 +370,42 @@ func openProbeVirtualRouterBridgeRelayNetConnWithResolvedHostAndSlot(routeID str
 		DialEndpoint:     net.JoinHostPort(relayDialHost, strconv.Itoa(relayPort)),
 		DialEndpoints:    probeRouteRelayDialEndpoints(ctx, relayHost, relayDialHost, relayPort),
 	}
+	var quicErr error
+	var fallbackKey string
+	mode := routewire.CarrierMode(layer)
+	if mode != routewire.CarrierHTTP2 {
+		quicRequest := req.Clone(ctx)
+		quicRequest.Method = http.MethodConnect
+		if err := applyProbeRouteSecretAuthHeaders(quicRequest.Header, routeID, secret, currentProbeVirtualRouterLocalNodeID(), quicRequest.Method, quicRequest.URL.Path, bridgeRole); err != nil {
+			return nil, err
+		}
+		quicTLS := tlsConfig.Clone()
+		quicTLS.MinVersion = tls.VersionTLS13
+		quicTLS.NextProtos = []string{http3.NextProtoH3}
+		quicCtx := ctx
+		if mode == routewire.CarrierAuto {
+			fallbackKey = target.OriginalEndpoint + "/" + target.DialEndpoint
+			// Leave half the caller's budget for TCP fallback.
+			var cancelQUIC context.CancelFunc
+			quicCtx, cancelQUIC = context.WithTimeout(ctx, openTimeout/2)
+			defer cancelQUIC()
+		}
+		var quicStream net.Conn
+		quicStream, quicErr = routewire.OpenWebTransport(quicCtx, fallbackKey, quicRequest, quicTLS, newProbeRouteQUICConfig(-1), func(ctx context.Context, _ string, config *tls.Config, quicConfig *quic.Config) (*quic.Conn, error) {
+			conn, _, err := dialProbeRouteRelayQUICWithConfig(ctx, target.DialEndpoints, config, quicConfig)
+			return conn, err
+		})
+		if quicErr == nil {
+			if cacheOnSuccess {
+				connectedHost, _, _ := net.SplitHostPort(quicStream.RemoteAddr().String())
+				refreshProbeRouteRelayResolveCacheOnConnectSuccess(relayHost, connectedHost, relayHostHeader)
+			}
+			return &probeVirtualRouterNegotiatedConn{Conn: quicStream, multiCarrier: true, binaryPath: true}, nil
+		}
+		if mode == routewire.CarrierHTTP3 || errors.Is(quicErr, routewire.ErrQUICCarrierUnauthorized) {
+			return nil, quicErr
+		}
+	}
 	conn, err := newProbeResolvedConnectionDialContext(target, openTimeout, tlsConfig)(ctx, "tcp", target.OriginalEndpoint)
 	if err != nil {
 		invalidateProbeRouteRelayResolveCacheAfterFailedDial(relayHost, relayDialHost)
@@ -382,6 +418,7 @@ func openProbeVirtualRouterBridgeRelayNetConnWithResolvedHostAndSlot(routeID str
 		conn.Close()
 		return nil, err
 	}
+	routewire.RememberTLSFallback(fallbackKey, quicErr)
 	if cacheOnSuccess {
 		connectedHost, _, _ := net.SplitHostPort(conn.RemoteAddr().String())
 		refreshProbeRouteRelayResolveCacheOnConnectSuccess(relayHost, firstNonEmpty(connectedHost, relayDialHost), relayHostHeader)
@@ -977,6 +1014,8 @@ func snapshotProbeVirtualRouterRelayReports(now string) []probeRouteRelayReportI
 		} else {
 			prevNodeID = normalizeProbeRouteNodeID(cfg.peerNodeID)
 		}
+		transport := currentProbeVirtualRouterCarrierTransport(rt)
+		mode := routewire.CarrierMode(cfg.routeLayer)
 		item := probeRouteRelayReportItem{
 			RouteID:      strings.TrimSpace(cfg.routeID),
 			RouteName:    strings.TrimSpace(cfg.name),
@@ -984,7 +1023,7 @@ func snapshotProbeVirtualRouterRelayReports(now string) []probeRouteRelayReportI
 			Role:         probeVirtualRouterRuntimeRole,
 			ListenHost:   strings.TrimSpace(cfg.listenHost),
 			ListenPort:   cfg.listenPort,
-			RouteLayer:   routewire.DirectTransport,
+			RouteLayer:   mode,
 			NextHost:     nextHost,
 			NextPort:     nextPort,
 			NextNodeID:   nextNodeID,
@@ -1000,11 +1039,11 @@ func snapshotProbeVirtualRouterRelayReports(now string) []probeRouteRelayReportI
 		item.BridgeStatus = &bridgeStatus
 		item.BridgeSessions = bridgeStatus.Sessions
 		if nextDialMode == probeRouteDialModeForward {
-			item.NextRouteLayer = routewire.DirectTransport
+			item.NextRouteLayer = mode
 			if len(bridgeStatus.Sessions) > 0 {
 				item.NextState = &probeRouteRelayProtocolStateSnapshot{
 					Endpoint:         probeRouteRelayProtocolEndpointKey(nextHost, nextPort),
-					SelectedProtocol: routewire.DirectTransport,
+					SelectedProtocol: transport,
 					UpdatedAt:        bridgeStatus.UpdatedAt,
 				}
 			}
@@ -1128,6 +1167,24 @@ type probeVirtualRouterNegotiatedConn struct {
 
 func (c *probeVirtualRouterNegotiatedConn) BinaryPathSupported() bool {
 	return c != nil && c.binaryPath
+}
+
+func (c *probeVirtualRouterNegotiatedConn) CarrierTransport() string {
+	return routewire.CarrierTransport(c.Conn)
+}
+
+func currentProbeVirtualRouterCarrierTransport(rt *probeVirtualRouterRuntime) string {
+	link := currentProbeVirtualRouterPhysicalCarrier(rt)
+	if link != nil {
+		link.mu.Lock()
+		defer link.mu.Unlock()
+		for slot := range probeVirtualRouterCarrierMaxCount {
+			if carrier := link.carriers[slot]; carrier != nil {
+				return routewire.CarrierTransport(carrier.conn)
+			}
+		}
+	}
+	return routewire.DirectTransport
 }
 
 func probeVirtualRouterCarrierSlotFromConnToken(connToken string) (int, bool) {
@@ -1440,6 +1497,10 @@ func probeRouteRelayDialEndpoints(ctx context.Context, host, selected string, po
 }
 
 func dialProbeRouteRelayQUIC(ctx context.Context, endpoints []string, config *tls.Config) (*quic.Conn, string, error) {
+	return dialProbeRouteRelayQUICWithConfig(ctx, endpoints, config, newProbeRouteQUICConfig(0))
+}
+
+func dialProbeRouteRelayQUICWithConfig(ctx context.Context, endpoints []string, config *tls.Config, quicConfig *quic.Config) (*quic.Conn, string, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type result struct {
@@ -1459,7 +1520,7 @@ func dialProbeRouteRelayQUIC(ctx context.Context, endpoints []string, config *tl
 					return
 				}
 			}
-			conn, err := dialProbeRouteBoundQUIC(ctx, endpoint, config.Clone(), newProbeRouteQUICConfig(0))
+			conn, err := dialProbeRouteBoundQUIC(ctx, endpoint, config.Clone(), quicConfig.Clone())
 			select {
 			case results <- result{conn, endpoint, err}:
 			case <-ctx.Done():

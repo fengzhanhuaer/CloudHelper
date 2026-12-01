@@ -34,7 +34,7 @@ typedef struct vr_link {
     char route[33],peer[129],error[96],ping_id[49];
     SSL *ssl;
     vr_tcp_windows windows;
-    int fd,client,slot,binary_path;
+    int fd,client,slot,binary_path,quic;
     uint64_t retry,rx,tx,last_rx,ping_time,rtt,keepalive_at,session;
     uint64_t connected_at,tx_enqueued,tx_dequeued,tx_full;
     uint64_t tx_wait_samples,tx_wait_total_ms,tx_wait_max_ms,tx_backlog_since,tx_backlog_peak_ms,tx_stats_reset_at;
@@ -58,6 +58,10 @@ typedef struct vr_link {
     unsigned business_since_bulk,next_flow_slot;
     short write_events;
 } vr_link;
+static inline int vr_link_live(const vr_link *link) { return link->ssl || link->quic; }
+static inline const char *vr_link_transport(const vr_link *link)
+{ return link->quic ? "quic-webtransport" : VR_DIRECT_TRANSPORT; }
+int vr_quic_helper_dial(vr_service *service, json_object *request);
 typedef struct {vr_engine *engine;pthread_t thread;int started,done,fd,index;vr_link *result;} vr_handshake;
 typedef struct {uint32_t hash;int link;uint64_t session,used;unsigned revision;uint8_t nodes[VR_PATH_HOPS+1],count;} vr_flow_binding;
 /* Bounded hot packet paths, only after full owner/path authorization. */

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -23,7 +22,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cloudhelper/probe_node/internal/tcpwindow"
+	"github.com/cloudhelper/probe_node/internal/routewire"
 	"github.com/quic-go/quic-go"
 )
 
@@ -166,22 +165,14 @@ const (
 	probeRouteRelayProtocolSwitchMinHold = 30 * time.Second
 	// Carrier writes are commonly bandwidth-delay limited. These buffers cover
 	// a multi-batch burst without changing the wire protocol.
-	probeRouteRelayWebSocketBufferBytes        = 256 * 1024
-	probeRouteRelayWebSocketWriteBatchBytes    = 512 * 1024
-	probeRouteRelayWebSocketWriteQueueDepth    = 16
-	probeRouteRelayWebSocketSlowWriteTrace     = 200 * time.Millisecond
-	probeRouteRelayTCPSocketBufferBytes        = 4 * 1024 * 1024
-	probeRouteRelayUDPSocketBufferBytes        = 4 * 1024 * 1024
-	probeRouteRelayTCPKeepAlivePeriod          = 30 * time.Second
-	probeRouteRelayQUICInitialStreamWindow     = 128 * 1024
-	probeRouteRelayQUICMaxStreamWindow         = tcpwindow.Payload
-	probeRouteRelayQUICInitialConnectionWindow = 256 * 1024
-	probeRouteRelayQUICMaxConnectionWindow     = tcpwindow.Payload
-	probeRouteRelayQUICMaxIncomingStreams      = 1024
-	probeRouteRelayQUICDatagramMaxPayloadBytes = 1200
-	probeRouteRelayQUICKeepAlivePeriod         = 15 * time.Second
-	probeRouteRelayQUICMaxIdleTimeout          = 2 * time.Minute
-	probeRouteAuthReplayFileName               = "probe_vroute_auth_replay.json"
+	probeRouteRelayWebSocketBufferBytes     = 256 * 1024
+	probeRouteRelayWebSocketWriteBatchBytes = 512 * 1024
+	probeRouteRelayWebSocketWriteQueueDepth = 16
+	probeRouteRelayWebSocketSlowWriteTrace  = 200 * time.Millisecond
+	probeRouteRelayTCPSocketBufferBytes     = 4 * 1024 * 1024
+	probeRouteRelayUDPSocketBufferBytes     = 4 * 1024 * 1024
+	probeRouteRelayTCPKeepAlivePeriod       = 30 * time.Second
+	probeRouteAuthReplayFileName            = "probe_vroute_auth_replay.json"
 
 	probeRouteAuthPacketType        = "github_copilot_auth_request"
 	probeRouteAuthPacketVersion     = "2025-03-22"
@@ -450,62 +441,13 @@ func probeRouteTCPConnSocketBufferTuneHint(requested int, effectiveRead int, eff
 }
 
 func newProbeRouteQUICConfig(maxIncomingStreams int64) *quic.Config {
-	return &quic.Config{
-		InitialStreamReceiveWindow:     probeRouteRelayQUICInitialStreamWindow,
-		MaxStreamReceiveWindow:         probeRouteRelayQUICMaxStreamWindow,
-		InitialConnectionReceiveWindow: probeRouteRelayQUICInitialConnectionWindow,
-		MaxConnectionReceiveWindow:     probeRouteRelayQUICMaxConnectionWindow,
-		AllowConnectionWindowIncrease:  probeRouteQUICWindows.grow,
-		MaxIncomingStreams:             maxIncomingStreams,
-		EnableDatagrams:                true,
-		KeepAlivePeriod:                probeRouteRelayQUICKeepAlivePeriod,
-		MaxIdleTimeout:                 probeRouteRelayQUICMaxIdleTimeout,
-	}
+	return probeRouteQUICWindows.Config(maxIncomingStreams)
 }
 
-type probeQUICWindowPool struct {
-	mu          sync.Mutex
-	used        uint64
-	connections map[*quic.Conn]uint64
-}
-
-var probeRouteQUICWindows probeQUICWindowPool
-
-func (p *probeQUICWindowPool) reserve(conn *quic.Conn, bytes uint64, opening bool) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	allocated, exists := p.connections[conn]
-	if opening && exists {
-		return true
-	}
-	if (!opening && !exists) || bytes > tcpwindow.Payload-p.used {
-		return false
-	}
-	if p.connections == nil {
-		p.connections = make(map[*quic.Conn]uint64)
-	}
-	p.used += bytes
-	p.connections[conn] = allocated + bytes
-	return true
-}
-
-func (p *probeQUICWindowPool) grow(conn *quic.Conn, bytes uint64) bool {
-	return p.reserve(conn, bytes, false)
-}
-
-func (p *probeQUICWindowPool) release(conn *quic.Conn) {
-	p.mu.Lock()
-	p.used -= p.connections[conn]
-	delete(p.connections, conn)
-	p.mu.Unlock()
-}
+var probeRouteQUICWindows routewire.QUICWindows
 
 func registerProbeRouteQUICReceiveWindow(conn *quic.Conn) bool {
-	if !probeRouteQUICWindows.reserve(conn, probeRouteRelayQUICInitialConnectionWindow, true) {
-		return false
-	}
-	context.AfterFunc(conn.Context(), func() { probeRouteQUICWindows.release(conn) })
-	return true
+	return probeRouteQUICWindows.Register(conn)
 }
 
 type probeRouteAuthReplayFile struct {

@@ -46,7 +46,7 @@ case "${1:-}" in
         id=${path##*/}
         case "$id" in ''|*[!a-f0-9]*) continue;; esac
         test "${#id}" -eq 16 || continue
-        rm -f "$path/cloudhelper-router-plugin" "$path/service" "$path/web/index.html" "$path/web/app.js" "$path/httpd-bridge.so" "$path/web/VirtualRouter.asp"
+        rm -f "$path/cloudhelper-router-plugin" "$path/service" "$path/quic-carrier" "$path/web/index.html" "$path/web/app.js" "$path/httpd-bridge.so" "$path/web/VirtualRouter.asp"
         rmdir "$path/web" "$path" 2>/dev/null || true
     done
     rm -f "$base/service" "$base/active" "$base/previous"
@@ -78,35 +78,51 @@ case "${1:-}" in
  *) echo 'usage: install.sh [--rollback|--uninstall]' >&2;exit 2;;
 esac
 cd "$bundle"
+required='payload/cloudhelper-router-plugin payload/service payload/httpd-bridge.so payload/web/VirtualRouter.asp'
+if test -e payload/quic-carrier;then required="$required payload/quic-carrier";fi
+verified=''
 while read -r expected file;do
-    case "$file" in payload/cloudhelper-router-plugin|payload/service|payload/httpd-bridge.so|payload/web/VirtualRouter.asp) ;;
+    case " $required " in *" $file "*) test -n "$file" || exit 1;;
       *) echo 'Invalid manifest path' >&2;exit 1;; esac
+    case " $verified " in *" $file "*) echo 'Duplicate manifest path' >&2;exit 1;; esac
     actual=$(openssl dgst -sha256 "$file" | awk '{print $NF}')
-    test "$actual" = "$expected" || { echo "Checksum mismatch: $file" >&2;exit 1; }
+    test -n "$actual" && test "$actual" = "$expected" || { echo "Checksum mismatch: $file" >&2;exit 1; }
+    verified="$verified $file"
 done < checksums
-test "$(wc -l < checksums)" -eq 4 || exit 1
+for file in $required;do
+    case " $verified " in *" $file "*) ;; *) echo "Missing checksum: $file" >&2;exit 1;; esac
+done
 # Check the real stock loader and all eagerly-bound runtime symbols before copying.
 ./payload/cloudhelper-router-plugin --version
+if test -e payload/quic-carrier;then ./payload/quic-carrier --version;fi
 id=$(cat release-id)
 case "$id" in ''|*[!a-f0-9]*) exit 1;; esac
 test "${#id}" -eq 16 || exit 1
-free=$(df -k /jffs | awk 'END {print $4}')
-test "$free" -ge 2048 || { echo 'Keep at least 2 MiB free for install/rollback' >&2;exit 1; }
 mkdir -p "$base/releases"
 chmod 700 "$base" "$base/releases"
-cp "$bundle/device-profile" "$base/device-profile.new"
-mv "$base/device-profile.new" "$base/device-profile"
 if test -f "$base/active";then
     active=$(cat "$base/active")
     case "$active" in ''|*[!a-f0-9]*) exit 1;; esac
     if test "$active" = "$id";then "$base/service" start;"$base/service" boot-install;softcenter_register;exit;fi
+fi
+free=$(df -k /jffs | awk 'END {print $4}')
+test "$free" -ge 2048 || { echo 'Keep at least 2 MiB free for install/rollback' >&2;exit 1; }
+test ! -e "$base/releases/$id" || { echo 'Release path already exists; verify it before reuse' >&2;exit 1; }
+staging=$(mktemp -d "$base/releases/.install.XXXXXX")
+trap 'rm -rf "$staging"' EXIT
+cp -R payload/. "$staging/"
+chmod 700 "$staging/cloudhelper-router-plugin" "$staging/service"
+if test -e "$staging/quic-carrier";then chmod 700 "$staging/quic-carrier";fi
+free=$(df -k /jffs | awk 'END {print $4}')
+test "$free" -ge 2048 || { echo 'Installation would leave less than 2 MiB free in JFFS' >&2;exit 1; }
+if test -f "$base/active";then
     "$base/service" stop
     printf '%s\n' "$active" > "$base/previous"
 fi
-test ! -e "$base/releases/$id" || { echo 'Release path already exists; verify it before reuse' >&2;exit 1; }
-mkdir "$base/releases/$id"
-cp -R payload/. "$base/releases/$id/"
-chmod 700 "$base/releases/$id/cloudhelper-router-plugin" "$base/releases/$id/service"
+mv "$staging" "$base/releases/$id"
+trap - EXIT
+cp "$bundle/device-profile" "$base/device-profile.new"
+mv "$base/device-profile.new" "$base/device-profile"
 cat > "$base/service.new" <<'LAUNCHER'
 #!/bin/sh
 set -eu
@@ -142,7 +158,7 @@ for path in "$base"/releases/*;do
     case "$old" in ''|*[!a-f0-9]*) continue;; esac
     test "${#old}" -eq 16 || continue
     if test "$old" = "$id" || test "$old" = "$previous";then continue;fi
-    rm -f "$path/cloudhelper-router-plugin" "$path/service" "$path/web/index.html" "$path/web/app.js" "$path/httpd-bridge.so" "$path/web/VirtualRouter.asp"
+    rm -f "$path/cloudhelper-router-plugin" "$path/service" "$path/quic-carrier" "$path/web/index.html" "$path/web/app.js" "$path/httpd-bridge.so" "$path/web/VirtualRouter.asp"
     rmdir "$path/web" "$path" 2>/dev/null || true
 done
 echo 'Installed. Sign in to the original ASUS web UI and open Virtual Router below Network Tools.'

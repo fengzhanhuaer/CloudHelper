@@ -21,6 +21,12 @@ files = {
     'scripts/uninstall_cloudhelper.sh': root / 'jffs/uninstall_cloudhelper.sh',
 }
 data = {name: path.read_bytes() for name, path in files.items()}
+helper_path = root / 'bin/arm/quic-carrier'
+if args.profile == 'ax56uv2':
+    helper = helper_path.read_bytes()
+    if helper[:6] != b'\x7fELF\x01\x01' or int.from_bytes(helper[18:20], 'little') != 40:
+        raise SystemExit('Require an ARM ELF for the outbound QUIC carrier')
+    data['payload/quic-carrier'] = helper
 data['.valid']=b'hnd\n'
 data['device-profile']=(args.profile+'\n').encode()
 binary = data['payload/cloudhelper-router-plugin']
@@ -65,7 +71,8 @@ report = {
     'product': 'asus_56uv2' if args.profile=='ax56uv2' else 'asus_be86u',
     'device_profile':args.profile,'release_id': release, 'deployment': 'stock-asuswrt-jffs',
     'version':validation['version'],
-    'language': 'C', 'transport': 'TLS/WebSocket', 'management': 'stock ASUS authenticated menu and management port',
+    'language': 'C', 'transport': 'TCP/TLS and outbound QUIC' if 'payload/quic-carrier' in data else 'TCP/TLS',
+    'management': 'stock ASUS authenticated menu and management port',
     'boot_persistence': ('automatic on verified 39125_koolcenter startup hooks; manual SSH bootstrap on official 39436' if args.profile=='be86u' else
         'automatic on verified 49559_koolshare or CloudHelper minimal JFFS-start firmware; manual SSH bootstrap on unmodified stock firmware'),
     'stock_runtime_abi': validation,
@@ -81,7 +88,7 @@ with tarfile.open(str(target), 'w:gz') as archive:
     for name, body in sorted(data.items()):
         info = tarfile.TarInfo('cloudhelper/' + name)
         info.size, info.mtime = len(body), 0
-        info.mode = 0o700 if name in ('install.sh', 'payload/service', 'payload/cloudhelper-router-plugin', 'scripts/uninstall_cloudhelper.sh') else 0o600
+        info.mode = 0o700 if name in ('install.sh', 'payload/service', 'payload/cloudhelper-router-plugin', 'payload/quic-carrier', 'scripts/uninstall_cloudhelper.sh') else 0o600
         archive.addfile(info, io.BytesIO(body))
 report['package_bytes'] = target.stat().st_size
 report['sha256'] = hashlib.sha256(target.read_bytes()).hexdigest()

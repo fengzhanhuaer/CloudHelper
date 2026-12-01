@@ -400,7 +400,7 @@ func TestProbeLocalVirtualRouterStatusHandlerReturnsRuntimeDebugState(t *testing
 		t.Fatalf("runtimes=%T %v", payload["runtimes"], payload["runtimes"])
 	}
 	firstRuntime, ok := runtimes[0].(map[string]any)
-	if !ok || firstRuntime["peer_node_name"] != "东京出口" || firstRuntime["route_layer"] != "tls-direct" || firstRuntime["selected_protocol"] != "tls-direct" || firstRuntime["protocol_text"] != "tls-direct" {
+	if !ok || firstRuntime["peer_node_name"] != "东京出口" || firstRuntime["route_layer"] != "auto" || firstRuntime["selected_protocol"] != "tls-direct" || firstRuntime["protocol_text"] != "tls-direct" {
 		t.Fatalf("unexpected runtime protocol state: %+v", firstRuntime)
 	}
 	links, ok := payload["frame_links"].([]any)

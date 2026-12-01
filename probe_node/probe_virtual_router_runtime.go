@@ -25,6 +25,7 @@ import (
 	"github.com/cloudhelper/probe_node/internal/tcpwindow"
 	"github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/http3"
+	"github.com/quic-go/webtransport-go"
 )
 
 const (
@@ -98,7 +99,7 @@ type probeVirtualRouterRuntime struct {
 type probeVirtualRouterRelayServer struct {
 	listenAddr    string
 	httpsServer   *http.Server
-	http3Server   *http3.Server
+	webTransport  *webtransport.Server
 	tcpListener   net.Listener
 	udpPacketConn net.PacketConn
 	routeIDs      map[string]struct{}
@@ -417,7 +418,7 @@ func startProbeVirtualRouterRelayServer(rt *probeVirtualRouterRuntime) error {
 		return nil
 	}
 	probeVirtualRouterRelayServerState.mu.Unlock()
-	handler := buildProbeVirtualRouterRelayHandler()
+	handler := buildProbeVirtualRouterRelayHandler(nil)
 	cert, err := prepareProbeServerCertificate(cfg.identity, strings.TrimSpace(cfg.controllerURL))
 	if err != nil {
 		return fmt.Errorf("prepare virtual router relay certificate failed: %w", err)
@@ -456,9 +457,8 @@ func startProbeVirtualRouterRelayServer(rt *probeVirtualRouterRuntime) error {
 		log.Printf("warning: probe virtual router h3 relay udp listen failed: route=%s listen=%s err=%v", cfg.routeID, listenAddr, listenErr)
 	} else {
 		relay.udpPacketConn = udpPacketConn
-		relay.http3Server = &http3.Server{
-			Addr:    listenAddr,
-			Handler: handler,
+		h3 := &http3.Server{
+			Addr: listenAddr,
 			TLSConfig: &tls.Config{
 				Certificates: []tls.Certificate{tlsCert},
 				MinVersion:   tls.VersionTLS13,
@@ -472,6 +472,9 @@ func startProbeVirtualRouterRelayServer(rt *probeVirtualRouterRuntime) error {
 				return ctx
 			},
 		}
+		relay.webTransport = &webtransport.Server{H3: h3}
+		h3.Handler = buildProbeVirtualRouterRelayHandler(relay.webTransport)
+		routewire.ConfigureWebTransportServer(relay.webTransport)
 	}
 	probeVirtualRouterRelayServerState.servers[listenAddr] = relay
 	probeVirtualRouterRelayServerState.mu.Unlock()
@@ -480,9 +483,9 @@ func startProbeVirtualRouterRelayServer(rt *probeVirtualRouterRuntime) error {
 			log.Printf("probe virtual router relay exited: layer=tls-direct listen=%s err=%v", listenAddr, serveErr)
 		}
 	}()
-	if relay.http3Server != nil && relay.udpPacketConn != nil {
+	if relay.webTransport != nil && relay.udpPacketConn != nil {
 		go func() {
-			if serveErr := relay.http3Server.Serve(relay.udpPacketConn); serveErr != nil && serveErr != http.ErrServerClosed {
+			if serveErr := relay.webTransport.Serve(relay.udpPacketConn); serveErr != nil && !errors.Is(serveErr, context.Canceled) && !errors.Is(serveErr, http.ErrServerClosed) {
 				log.Printf("probe virtual router public endpoint exited: layer=http3 listen=%s err=%v", listenAddr, serveErr)
 			}
 		}()
@@ -529,8 +532,8 @@ func closeProbeVirtualRouterRelayServer(relay *probeVirtualRouterRelayServer) {
 		if relay.httpsServer != nil {
 			_ = relay.httpsServer.Shutdown(ctx)
 		}
-		if relay.http3Server != nil {
-			_ = relay.http3Server.Close()
+		if relay.webTransport != nil {
+			_ = relay.webTransport.Close()
 		}
 		if relay.tcpListener != nil {
 			_ = relay.tcpListener.Close()
@@ -574,11 +577,11 @@ func ensureProbeVirtualRouterRuntimeFrameLink(rt *probeVirtualRouterRuntime) (*p
 	return link, nil
 }
 
-func buildProbeVirtualRouterRelayHandler() http.Handler {
+func buildProbeVirtualRouterRelayHandler(webTransport *webtransport.Server) http.Handler {
 	mux := http.NewServeMux()
 	registerProbeVirtualRouterOpenAIStyleCamouflageRoutes(mux)
 	mux.HandleFunc(probeRouteRelayAPIPath, func(w http.ResponseWriter, r *http.Request) {
-		handleProbeVirtualRouterRelayDispatch(w, r)
+		handleProbeVirtualRouterRelayDispatch(w, r, webTransport)
 	})
 	return mux
 }
@@ -661,7 +664,7 @@ func writeProbeVirtualRouterOpenAIStyleJSON(w http.ResponseWriter, status int, p
 	_ = json.NewEncoder(w).Encode(payload)
 }
 
-func handleProbeVirtualRouterRelayDispatch(w http.ResponseWriter, r *http.Request) {
+func handleProbeVirtualRouterRelayDispatch(w http.ResponseWriter, r *http.Request, webTransport *webtransport.Server) {
 	routeID := resolveProbeRouteIDFromRequest(r)
 	if strings.TrimSpace(routeID) == "" {
 		log.Printf("probe virtual router relay request rejected: remote=%s method=%s proto=%s host=%s reason=missing_route_id", r.RemoteAddr, r.Method, r.Proto, r.Host)
@@ -674,7 +677,8 @@ func handleProbeVirtualRouterRelayDispatch(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "virtual router runtime not found", http.StatusNotFound)
 		return
 	}
-	if !routewire.DirectRequest(r) {
+	quicCarrier := webTransport != nil && routewire.WebTransportRequest(r)
+	if !quicCarrier && !routewire.DirectRequest(r) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
@@ -686,6 +690,17 @@ func handleProbeVirtualRouterRelayDispatch(w http.ResponseWriter, r *http.Reques
 	slot, err := probeVirtualRouterCarrierSlotFromRequest(r)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if quicCarrier {
+		stream, err := routewire.AcceptWebTransport(w, r, webTransport)
+		if err != nil {
+			log.Printf("probe virtual router WebTransport open failed: route=%s err=%v", routeID, err)
+			return
+		}
+		carrier := &probeVirtualRouterNegotiatedConn{Conn: stream, multiCarrier: true, binaryPath: true}
+		defer carrier.Close()
+		runProbeVirtualRouterPhysicalCarrier(rt, slot, carrier, rt.nextBridgeSessionID("vrouter-carrier"), strings.TrimSpace(r.RemoteAddr))
 		return
 	}
 	stream, conn, err := routewire.AcceptDirect(w)
