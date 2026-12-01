@@ -422,12 +422,15 @@ jobs:
 
       - name: Verify Plugin Outbound QUIC Against a Probe
         run: |
-          CGO_ENABLED=0 go -C probe_node build -o ../router_plugin/bin/native/quic-carrier ./cmd/router-quic
-          CGO_ENABLED=0 go -C probe_node test -c -o ../router_plugin/bin/native/go-carrier-interop .
+          interop_dir="$RUNNER_TEMP/quic-interop"
+          mkdir -p "$interop_dir"
+          CGO_ENABLED=0 go -C probe_node build -o "$interop_dir/quic-carrier" ./cmd/router-quic
+          CGO_ENABLED=0 go -C probe_node test -c -o "$interop_dir/go-carrier-interop" .
           docker run --rm --network none -v "$PWD/router_plugin:/module" \
+            -v "$interop_dir:/interop:ro" \
             -e CHVR_CARRIER_TEST=/module/bin/native/test-carrier \
-            -e CHVR_QUIC_TEST=/module/bin/native/quic-carrier cloudhelper-router-ci \
-            /module/bin/native/go-carrier-interop -test.run '^TestRouterCCarrierWithExistingProbe$' -test.timeout 2m
+            -e CHVR_QUIC_TEST=/interop/quic-carrier cloudhelper-router-ci \
+            /interop/go-carrier-interop -test.run '^TestRouterCCarrierWithExistingProbe$' -test.timeout 2m
 
       - name: Verify Router Address Updates Preserve Established Connections
         env:
