@@ -976,7 +976,7 @@ static int relay_request_line(const char *header,const char *route)
     return n>0 && n<(int)sizeof(expected) && !strncmp(header,expected,(size_t)n);
 }
 
-static int accept_auth(vr_link *l,const char *header,time_t *expiry)
+static int accept_auth(vr_link *l,const char *header,const char *method,time_t *expiry)
 {
     char auth[300],nonce_mac[128],source[129],role[32],ticket[8193],mode[32];
     if(!vr_http_field(header,"Authorization",auth,sizeof(auth)) || strncmp(auth,"Bearer ",7) || strlen(auth+7)<16 || strlen(auth+7)>256 ||
@@ -987,7 +987,7 @@ static int accept_auth(vr_link *l,const char *header,time_t *expiry)
         !vr_http_field(header,"X-Codex-User-Auth-Ticket",ticket,sizeof(ticket)) ||
         !vr_http_field(header,"X-Codex-Auth-Mode",mode,sizeof(mode)) || strcmp(mode,"secret_hmac"))return -1;
     const char *secret=vr_string(l->rule,"secret");if(!*secret || strlen(secret)>1024)return -1;
-    char text[2048],expected[65];snprintf(text,sizeof(text),"%s\n%s\nGET\n%s\n%s\n%s",l->route,auth+7,VR_RELAY_PATH,source,role);
+    char text[2048],expected[65];snprintf(text,sizeof(text),"%s\n%s\n%s\n%s\n%s\n%s",l->route,auth+7,method,VR_RELAY_PATH,source,role);
     if(vr_hmac(secret,text,expected) || strlen(nonce_mac)!=64 || CRYPTO_memcmp(expected,nonce_mac,64) ||
         vr_ticket_verify(ticket,vr_string(l->rule,"user_public_key"),l->route,vr_string(l->rule,"from_node_id"),vr_string(l->rule,"to_node_id"),time(NULL),expiry))return -1;
     return 0;
@@ -1019,7 +1019,7 @@ static vr_link *accept_blocking(vr_engine *e,int fd)
     int slot=vr_carrier_slot(header);if(slot<0)goto fail;
     for(size_t i=0;i<e->link_count;i++)if(!strcmp(route,e->links[i].route)&&e->links[i].slot==slot){l=&e->links[i];break;}
     if(!l){reason="route or carrier slot not configured";goto fail;}
-    pthread_mutex_lock(&e->mutex);int auth=accept_auth(l,header,&expiry);pthread_mutex_unlock(&e->mutex);
+    pthread_mutex_lock(&e->mutex);int auth=accept_auth(l,header,"GET",&expiry);pthread_mutex_unlock(&e->mutex);
     vr_service_ip_result(e->service,&ip,!auth,vr_millis());
     if(auth){reason="HMAC or route ticket rejected";goto fail;}
     reason="private TLS response failed";
@@ -1034,6 +1034,55 @@ fail:;
     pthread_mutex_unlock(&e->mutex);
     if(report){char address[46],event[240];vr_ip_text(&ip,address);snprintf(event,sizeof(event),"Incoming carrier rejected: IP %s peer %.32s: %s",address,l?l->peer:"unknown",reason);vr_service_log(e->service,"link",event);}
     free(header);SSL_free(ssl);close(fd);return NULL;
+}
+
+static vr_link *accept_quic_blocking(vr_engine *e,int fd)
+{
+    uint64_t deadline=vr_millis()+2500;
+    json_object *offer=vr_quic_read_offer(fd,deadline);
+    const char *header=vr_string(offer,"headers");
+    const char *request="CONNECT " VR_RELAY_PATH " HTTP/3\r\n";
+    vr_ip ip;
+    char route[64];
+    int slot=-1;
+    int checked=0,authenticated=0;
+    time_t expiry=0;
+    vr_link *result=NULL;
+    if(!offer||vr_ip_parse(vr_string(offer,"remote"),&ip)||vr_service_ip_blocked(e->service,&ip,vr_millis())||
+       strncmp(header,request,strlen(request))||!vr_http_field(header,"X-Codex-Route-Id",route,sizeof(route))||
+       (slot=vr_carrier_slot(header))<0)goto reject;
+
+    pthread_mutex_lock(&e->mutex);
+    for(size_t i=0;i<e->link_count;i++) {
+        vr_link *link=&e->links[i];
+        if(!link->rule||link->slot!=slot||strcmp(link->route,route)||
+           strcmp(e->config.node_id,vr_string(link->rule,"to_node_id")))continue;
+        const char *mode=vr_string(link->rule,"route_layer");
+        if(!strcmp(mode,"http2")||!strcmp(mode,"websocket"))break;
+        checked=1;
+        authenticated=!accept_auth(link,header,"CONNECT",&expiry);
+        if(authenticated) {
+            result=calloc(1,sizeof(*result));
+            if(result) {
+                result->engine=e;result->fd=fd;result->slot=slot;
+                result->quic=1;result->binary_path=1;result->auth_expires=expiry;
+                strcpy(result->route,link->route);strcpy(result->peer,link->peer);
+            }
+        }
+        break;
+    }
+    pthread_mutex_unlock(&e->mutex);
+    if(checked)vr_service_ip_result(e->service,&ip,authenticated,vr_millis());
+    if(!result)goto reject;
+    json_object_put(offer);
+    if(vr_quic_accept_offer(fd,1,deadline)) {free(result);close(fd);return NULL;}
+    result->last_rx=vr_millis();
+    return result;
+reject:
+    (void)vr_quic_accept_offer(fd,0,deadline);
+    json_object_put(offer);
+    close(fd);
+    return NULL;
 }
 
 static void quic_header(json_object *headers,const char *name,const char *value)
@@ -1127,7 +1176,8 @@ fail:free(request);free(response);SSL_free(ssl);close(fd);strcpy(l->error,"carri
 static void *handshake_worker(void *arg)
 {
     vr_handshake *job=arg;vr_engine *e=job->engine;vr_link *result=NULL;
-    if(job->index<0)result=accept_blocking(e,job->fd);
+    if(job->index==-2)result=accept_quic_blocking(e,job->fd);
+    else if(job->index<0)result=accept_blocking(e,job->fd);
     else {
         result=calloc(1,sizeof(*result));
         if(result){vr_link *original=&e->links[job->index];result->engine=e;result->rule=original->rule;
@@ -1163,6 +1213,17 @@ void vr_link_accept(vr_engine *e,int fd)
     if(source_ip(fd,&ip)||vr_service_ip_blocked(e->service,&ip,vr_millis())||start_handshake(e,fd,-1))close(fd);
 }
 
+void vr_link_accept_quic(vr_engine *e,int fd)
+{
+    struct ucred cred;
+    socklen_t size=sizeof(cred);
+    pthread_mutex_lock(&e->service->mutex);
+    pid_t pid=e->service->quic_pid;
+    pthread_mutex_unlock(&e->service->mutex);
+    if(pid<=0||getsockopt(fd,SOL_SOCKET,SO_PEERCRED,&cred,&size)||
+       cred.uid!=geteuid()||cred.pid!=pid||start_handshake(e,fd,-2))close(fd);
+}
+
 void vr_handshakes_poll(vr_engine *e,int finish)
 {
     for(size_t i=0;i<2;i++) {
@@ -1187,6 +1248,11 @@ void vr_handshakes_poll(vr_engine *e,int finish)
                 }
                 l->last_rx=result->last_rx;l->auth_expires=result->auth_expires;
                 l->binary_path=result->binary_path;l->keepalive_at=vr_millis();l->connected_at=l->keepalive_at;l->session=++e->carrier_session;l->opens++;*l->error=0;
+                if(l->quic&&!l->client) {
+                    char event[128];
+                    snprintf(event,sizeof(event),"Peer %.40s slot %d accepted via QUIC",l->peer,l->slot);
+                    vr_service_log(e->service,"link",event);
+                }
                 result->ssl=NULL;result->quic=0;result->fd=-1;
             } else if(!vr_link_live(l)){snprintf(l->error,sizeof(l->error),"%s",result->error);l->retry=vr_millis()+10000;}
             break;

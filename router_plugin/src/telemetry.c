@@ -106,6 +106,10 @@ void vr_telemetry_publish(vr_engine *e)
             str(row,"listen_host","0.0.0.0");num(row,"listen_port",(unsigned)e->config.port);
             json_object *listen=state(base,0,"",now),*statuses=json_object_new_array(),*s=json_object_new_object();
             str(s,"protocol",VR_DIRECT_TRANSPORT);str(s,"status",e->tls?"listening":"failed");json_object_array_add(statuses,s);
+            if(*e->quic_accept_path&&e->quic_control>=0&&strcmp(mode,"http2")&&strcmp(mode,"websocket")) {
+                s=json_object_new_object();
+                str(s,"protocol","quic-webtransport");str(s,"status","listening");json_object_array_add(statuses,s);
+            }
             json_object_object_add(listen,"listener_statuses",statuses);json_object_object_add(row,"listen_state",listen);
         }
         num(bridge,"upstream_active",(unsigned)upstream);num(bridge,"downstream_active",(unsigned)downstream);str(bridge,"updated_at",now);

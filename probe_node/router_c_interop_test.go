@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -45,6 +46,12 @@ func TestRouterCCarrierWithExistingProbe(t *testing.T) {
 			t.Skip("set CHVR_QUIC_TEST to the native router QUIC carrier executable")
 		}
 		testRouterCCarrier(t, binary, false, routerQUIC, true)
+	})
+	t.Run("CServerQUIC", func(t *testing.T) {
+		if routerQUIC == "" {
+			t.Skip("set CHVR_QUIC_TEST to the native router QUIC carrier executable")
+		}
+		testRouterCCarrier(t, binary, true, routerQUIC, true)
 	})
 }
 
@@ -92,6 +99,9 @@ func testRouterCCarrier(t *testing.T, binary string, serverMode bool, helper str
 		rule.RouteLayer = "auto"
 	}
 	if enableQUIC {
+		rule.RouteLayer = "http3"
+	}
+	if enableQUIC && !serverMode {
 		udp, err := net.ListenPacket("udp4", server.Listener.Addr().String())
 		if err != nil {
 			t.Fatal(err)
@@ -104,7 +114,6 @@ func testRouterCCarrier(t *testing.T, binary string, serverMode bool, helper str
 		quicServer.H3.Handler = buildProbeVirtualRouterRelayHandler(quicServer)
 		go func() { _ = quicServer.Serve(udp) }()
 		t.Cleanup(func() { _ = udp.Close(); _ = quicServer.Close() })
-		rule.RouteLayer = "http3"
 	}
 	config := probeVirtualRouterConfig{Enabled: true, FakeIPCIDR: "198.18.0.0/15", ProbeIPs: []probeVirtualRouterProbeIP{{NodeID: "7", IP: "198.18.0.7"}, {NodeID: "8", IP: "198.18.0.8"}}, TopologyRules: []probeVirtualRouterTopologyRule{rule}}
 	if !serverMode {
@@ -118,6 +127,7 @@ func testRouterCCarrier(t *testing.T, binary string, serverMode bool, helper str
 		t.Fatal(err)
 	}
 	port := 0
+	path := filepath.Join(t.TempDir(), "carrier.json")
 	if serverMode {
 		listener, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
@@ -137,12 +147,22 @@ func testRouterCCarrier(t *testing.T, binary string, serverMode bool, helper str
 		payload["test_port"] = port
 		payload["test_cert"] = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))
 		payload["test_key"] = string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}))
+		if enableQUIC {
+			certPath := filepath.Join(filepath.Dir(path), "router-cert.json")
+			certData, err := json.Marshal(map[string]any{"cert_pem": payload["test_cert"], "key_pem": payload["test_key"]})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(certPath, certData, 0600); err != nil {
+				t.Fatal(err)
+			}
+			payload["test_quic_certificate"] = certPath
+		}
 		data, err = json.Marshal(payload)
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	path := filepath.Join(t.TempDir(), "carrier.json")
 	if err = os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -215,8 +235,8 @@ func testRouterCCarrier(t *testing.T, binary string, serverMode bool, helper str
 	}()
 	defer func() { cancel(); sender.Wait() }()
 	if serverMode {
-		var errors bytes.Buffer
-		cmd.Stderr = &errors
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
 		stdout, err := cmd.StdoutPipe()
 		if err != nil {
 			t.Fatal(err)
@@ -235,15 +255,37 @@ func testRouterCCarrier(t *testing.T, binary string, serverMode bool, helper str
 		if err != nil || line != "READY\n" || flowCount != 32 {
 			cancel()
 			cmd.Wait()
-			t.Fatalf("C server not ready: %q %v %s", line, err, errors.String())
+			t.Fatalf("C server not ready: %q %v %s", line, err, stderr.String())
 		}
 		for _, slot := range []int{2, 263} {
-			conn, _, err := openProbeVirtualRouterBridgeRelayNetConnWithDomainPolicyForSlot(routeID, rule.Secret, "127.0.0.1", port, "http2", probeRouteBridgeRoleToNext, time.Second, true, slot)
+			conn, _, err := openProbeVirtualRouterBridgeRelayNetConnWithDomainPolicyForSlot(routeID, rule.Secret, "127.0.0.1", port, rule.RouteLayer, probeRouteBridgeRoleToNext, time.Second, true, slot)
 			if err == nil {
 				conn.Close()
 				cancel()
 				cmd.Wait()
 				t.Fatalf("invalid slot %d accepted", slot)
+			}
+		}
+		if enableQUIC {
+			conn, _, err := openProbeVirtualRouterBridgeRelayNetConnWithDomainPolicyForSlot(routeID, "wrong-secret", "127.0.0.1", port, rule.RouteLayer, probeRouteBridgeRoleToNext, 3*time.Second, true, 0)
+			if conn != nil {
+				conn.Close()
+			}
+			if !errors.Is(err, routewire.ErrQUICCarrierUnauthorized) {
+				cancel()
+				cmd.Wait()
+				t.Fatalf("QUIC ingress wrong HMAC error: %v", err)
+			}
+			rememberProbeRouteAuthTicket(routeID, "invalid-ticket-fixture")
+			conn, _, err = openProbeVirtualRouterBridgeRelayNetConnWithDomainPolicyForSlot(routeID, rule.Secret, "127.0.0.1", port, rule.RouteLayer, probeRouteBridgeRoleToNext, 3*time.Second, true, 1)
+			rememberProbeRouteAuthTicket(routeID, rule.AuthTicket)
+			if conn != nil {
+				conn.Close()
+			}
+			if !errors.Is(err, routewire.ErrQUICCarrierUnauthorized) {
+				cancel()
+				cmd.Wait()
+				t.Fatalf("QUIC ingress invalid ticket error: %v", err)
 			}
 		}
 		var workers sync.WaitGroup
@@ -252,7 +294,7 @@ func testRouterCCarrier(t *testing.T, binary string, serverMode bool, helper str
 			go func(slot int) {
 				defer workers.Done()
 				for ctx.Err() == nil {
-					conn, multi, err := openProbeVirtualRouterBridgeRelayNetConnWithDomainPolicyForSlot(routeID, rule.Secret, "127.0.0.1", port, "http2", probeRouteBridgeRoleToNext, 2*time.Second, true, slot)
+					conn, multi, err := openProbeVirtualRouterBridgeRelayNetConnWithDomainPolicyForSlot(routeID, rule.Secret, "127.0.0.1", port, rule.RouteLayer, probeRouteBridgeRoleToNext, 2*time.Second, true, slot)
 					if err != nil {
 						select {
 						case <-ctx.Done():
@@ -278,7 +320,7 @@ func testRouterCCarrier(t *testing.T, binary string, serverMode bool, helper str
 		workers.Wait()
 		t.Logf("C server: %s", output.String())
 		if copyErr != nil || err != nil {
-			t.Fatalf("C server failed: %v %v %s", copyErr, err, errors.String())
+			t.Fatalf("C server failed: %v %v %s", copyErr, err, stderr.String())
 		}
 		checkRouterCCompletion(t, output.String())
 		return

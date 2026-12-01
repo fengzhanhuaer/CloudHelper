@@ -98,6 +98,7 @@ static int prepare(vr_engine *e)
     if(!strcmp(upstream,e->addresses.lan)||!strcmp(upstream,e->addresses.wan)){strcpy(e->error,"DNS upstream cannot be this router");return -1;}
     char policy_cache[512],cert_cache[512];
     if(cache_path(e,"route-cache.json",policy_cache)||cache_path(e,"node-certificate.json",cert_cache))return -1;
+    strcpy(e->quic_cert_path,cert_cache);
     vr_service *owner=e->service;
     pthread_mutex_lock(&owner->mutex);
     if(owner->pending_generation==e->generation){e->snapshot=owner->pending_policy;owner->pending_policy=NULL;}
@@ -176,15 +177,20 @@ void vr_engine_run(vr_service *service,const vr_config *config,unsigned generati
 {
     vr_engine *e=calloc(1,sizeof(*e));if(!e)return;
     e->service=service;e->config=*config;e->generation=generation;e->tun=e->lan=e->wan=e->dns_udp=e->dns_tcp=e->carrier6=-1;
+    e->quic_listener=e->quic_control=-1;
     pthread_mutex_init(&e->mutex,NULL);pthread_cond_init(&e->jobs_changed,NULL);
     for(size_t i=0;i<VR_CARRIER_MAX;i++)e->links[i].fd=-1;
     if(prepare(e))goto done;
-    uint64_t published=0,addresses_checked=vr_millis(),sniff_retry=0,firewall_retry=0,carrier6_checked=0,exits_retry=0,window_check=0;
+    uint64_t published=0,addresses_checked=vr_millis(),sniff_retry=0,firewall_retry=0,carrier6_checked=0,quic_checked=0,exits_retry=0,window_check=0;
     unsigned firewall_failures=0;
     vr_address_watch address_watch={0};
     while(!vr_service_stopped(service,generation)) {
         uint64_t now=vr_millis();
         vr_observe_refresh(e,now);
+        if(now>=quic_checked) {
+            vr_quic_listen_sync(e);
+            quic_checked=now+10000;
+        }
         if(now>=carrier6_checked) {
             int same=e->carrier6>=0&&!strcmp(e->carrier6_iface,e->addresses.wan_if);
             int listener=same?e->carrier6:*e->addresses.wan_if?vr_bind6_carrier(e->config.port,e->addresses.wan_if):-1;
@@ -242,28 +248,31 @@ void vr_engine_run(vr_service *service,const vr_config *config,unsigned generati
             }
             if(!vr_link_live(l)&&!pending_policy)vr_link_dial(l);
         }
-        struct pollfd fds[6+VR_CARRIER_MAX+VR_TCP_POLL_MAX];fds[0]=(struct pollfd){vr_tun_reader_poll_fd(e),vr_carrier_tun_paused(e)?0:POLLIN,0};fds[1]=(struct pollfd){e->lan,POLLIN,0};
+        enum { carrier_poll_start=7 };
+        struct pollfd fds[carrier_poll_start+VR_CARRIER_MAX+VR_TCP_POLL_MAX];fds[0]=(struct pollfd){vr_tun_reader_poll_fd(e),vr_carrier_tun_paused(e)?0:POLLIN,0};fds[1]=(struct pollfd){e->lan,POLLIN,0};
         fds[2]=(struct pollfd){e->wan,POLLIN,0};fds[3]=(struct pollfd){e->dns_udp,POLLIN,0};fds[4]=(struct pollfd){e->dns_tcp,POLLIN,0};
         fds[5]=(struct pollfd){e->carrier6,POLLIN,0};
+        fds[6]=(struct pollfd){e->quic_listener,POLLIN,0};
         int pending=0;
         for(size_t i=0;i<e->link_count;i++) {
             vr_link *l=&e->links[i];
             short read_events=vr_link_rx_paused(l)?0:POLLIN;
             short write_events=l->used?(l->write_events?l->write_events:POLLOUT):0;
-            fds[6+i]=(struct pollfd){l->fd,(short)(read_events|write_events),0};
+            fds[carrier_poll_start+i]=(struct pollfd){l->fd,(short)(read_events|write_events),0};
             if(read_events&&l->ssl&&l->write_events!=POLLIN&&SSL_pending(l->ssl))pending=1;
         }
-        size_t tcp_count=vr_tcp_pollfds(e,fds+6+e->link_count);
-        int result=poll(fds,6+e->link_count+tcp_count,pending?0:50);if(result<0&&errno==EINTR)continue;if(result<0){strcpy(e->error,"network poll failed");break;}
+        size_t tcp_count=vr_tcp_pollfds(e,fds+carrier_poll_start+e->link_count);
+        int result=poll(fds,carrier_poll_start+e->link_count+tcp_count,pending?0:50);if(result<0&&errno==EINTR)continue;if(result<0){strcpy(e->error,"network poll failed");break;}
         /* Remove failed slots before TUN selects a carrier for new packets. */
-        vr_links_close_failed(e->links,e->link_count,fds+6);
+        vr_links_close_failed(e->links,e->link_count,fds+carrier_poll_start);
         if(fds[0].revents&POLLIN)vr_tun_drain(e);
-        vr_links_poll(e->links,e->link_count,fds+6);
+        vr_links_poll(e->links,e->link_count,fds+carrier_poll_start);
         for(size_t i=1;i<=2;i++)if(!pending_policy&&(fds[i].revents&POLLIN)){int fd=accept4(fds[i].fd,NULL,NULL,SOCK_CLOEXEC);if(fd>=0)vr_link_accept(e,fd);}
         if(!pending_policy&&(fds[5].revents&POLLIN)){int fd=accept4(fds[5].fd,NULL,NULL,SOCK_CLOEXEC);if(fd>=0)vr_link_accept(e,fd);}
+        if(!pending_policy&&(fds[6].revents&POLLIN)){int fd=accept4(fds[6].fd,NULL,NULL,SOCK_NONBLOCK|SOCK_CLOEXEC);if(fd>=0)vr_link_accept_quic(e,fd);}
         if(fds[3].revents&POLLIN)vr_dns_accept(e,0);
         if(fds[4].revents&POLLIN)vr_dns_accept(e,1);
-        if(tcp_count)vr_tcp_poll(e,fds+6+e->link_count);
+        if(tcp_count)vr_tcp_poll(e,fds+carrier_poll_start+e->link_count);
         vr_measure_tick(e);
         if(now-published>=1000){status(e,1);published=now;}
         if(now-addresses_checked>=10000) {
@@ -273,7 +282,7 @@ void vr_engine_run(vr_service *service,const vr_config *config,unsigned generati
             if(change==2) {
                 vr_tun_writer_flush(e);
                 if(vr_addresses_apply(e,&next))vr_service_log(service,"service","Address refresh deferred; existing connections retained, retrying");
-                else {address_watch.pending=0;vr_service_log(service,"service","LAN/WAN listeners and rules updated; existing connections retained");}
+                else {address_watch.pending=0;vr_quic_listen_stop(e);quic_checked=0;vr_service_log(service,"service","LAN/WAN listeners and rules updated");}
             }
             if(!vr_platform_check(detail,sizeof(detail))) {
                 vr_service_log(service,"service",detail);
@@ -282,7 +291,12 @@ void vr_engine_run(vr_service *service,const vr_config *config,unsigned generati
                     vr_tun_writer_flush(e);
                     if(vr_platform_repair(&e->config,&e->addresses,e->cidr))
                         vr_service_log(service,"service","Firewall repair deferred; existing connections retained, retrying");
-                    else {firewall_failures=0;vr_service_log(service,"service","Owned firewall rules reconciled; existing connections retained");}
+                    else {
+                        firewall_failures=0;
+                        if(e->quic_control>=0&&vr_platform_quic_listen(&e->config,&e->addresses))
+                            vr_quic_listen_stop(e);
+                        vr_service_log(service,"service","Owned firewall rules reconciled; existing connections retained");
+                    }
                     firewall_retry=vr_millis()+30000;
                 }
             } else firewall_failures=0;
@@ -292,6 +306,7 @@ void vr_engine_run(vr_service *service,const vr_config *config,unsigned generati
         }
     }
 done:
+    vr_quic_listen_stop(e);
     vr_tun_reader_stop(e);
     vr_tun_writer_flush(e);
     vr_dns_filter_stop(e);

@@ -45,10 +45,19 @@ static void test_ingress(vr_engine *e,vr_link *l)
     assert(!e->links[0].ssl);fputs("PASS: Probe ingress fallback, authorization and frame-local rejection\n",stderr);
 }
 
+int __wrap_vr_platform_quic_listen(const vr_config *config,const vr_addresses *addresses)
+{(void)config;(void)addresses;return 0;}
+
+void __wrap_vr_platform_quic_stop(void) {}
+
 static void tick(vr_engine *e)
 {
     vr_handshakes_poll(e,0);
     if(e->lan>=0){int fd=accept4(e->lan,NULL,NULL,SOCK_CLOEXEC);if(fd>=0)vr_link_accept(e,fd);}
+    if(e->quic_listener>=0) {
+        int fd=accept4(e->quic_listener,NULL,NULL,SOCK_NONBLOCK|SOCK_CLOEXEC);
+        if(fd>=0)vr_link_accept_quic(e,fd);
+    }
     struct pollfd fds[VR_CARRIER_MAX+VR_TCP_POLL_MAX];
     for(size_t i=0;i<e->link_count;i++) {
         vr_link *l=&e->links[i];if(!vr_link_live(l))vr_link_dial(l);
@@ -157,6 +166,7 @@ int main(int argc,char **argv)
 {
     assert(argc==2);signal(SIGPIPE,SIG_IGN);
     vr_engine *e=calloc(1,sizeof(*e));assert(e);vr_service s={0};e->service=&s;e->lan=-1;
+    e->quic_listener=e->quic_control=-1;
     const char *helper_socket=getenv("CHVR_QUIC_TEST_SOCKET");
     if(helper_socket)assert(!vr_copy(s.quic_socket,sizeof(s.quic_socket),helper_socket));
     pthread_mutex_init(&e->mutex,NULL);pthread_mutex_init(&s.mutex,NULL);vr_config_default(&e->config);strcpy(e->config.node_id,"7");strcpy(e->addresses.wan_if,"lo");
@@ -168,7 +178,19 @@ int main(int argc,char **argv)
     test_pool(e);
     if(json_object_get_boolean(vr_member(e->policy,"test_server"))) {
         e->tls=vr_tls_server_context(vr_string(e->policy,"test_cert"),vr_string(e->policy,"test_key"));assert(e->tls);
-        e->lan=vr_bind4("127.0.0.1",json_object_get_int(vr_member(e->policy,"test_port")),1);assert(e->lan>=0);
+        int port=json_object_get_int(vr_member(e->policy,"test_port"));
+        e->lan=vr_bind4("127.0.0.1",port,1);assert(e->lan>=0);
+        const char *cert=vr_string(e->policy,"test_quic_certificate");
+        if(*cert) {
+            strcpy(e->addresses.lan_if,"lo");
+            strcpy(e->addresses.lan,"127.0.0.1");
+            assert(!vr_copy(e->quic_cert_path,sizeof(e->quic_cert_path),cert));
+            int previous_port=e->config.port;
+            e->config.port=port;
+            vr_quic_listen_sync(e);
+            e->config.port=previous_port;
+            assert(e->quic_listener>=0&&e->quic_control>=0);
+        }
         puts("READY");fflush(stdout);
     }
     int expected=VR_CARRIER_SLOTS;
@@ -215,6 +237,7 @@ int main(int argc,char **argv)
         printf("PASS: C to existing Probe %s\n",kinds[i]);fflush(stdout);
     }
     vr_handshakes_poll(e,1);for(size_t i=0;i<e->link_count;i++)vr_link_close(&e->links[i],"");json_object_put(e->snapshot);json_object_put(s.measurement);
+    vr_quic_listen_stop(e);
     vr_quic_helper_stop(&s);
     for(size_t i=0;i<4;i++)json_object_put(e->receives[i].message);
     if(e->lan>=0)close(e->lan);

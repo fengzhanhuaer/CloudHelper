@@ -35,6 +35,8 @@ int vr_platform_window_start(void);
 void vr_platform_window_stop(void);
 int vr_bind6_carrier(int port,const char *iface);
 int vr_platform_carrier6(const vr_config *c,const vr_addresses *a);
+int vr_platform_quic_listen(const vr_config *c,const vr_addresses *a);
+void vr_platform_quic_stop(void);
 void vr_platform_carrier6_stop(void);
 int vr_runtime_mount(const char *operation);
 #endif

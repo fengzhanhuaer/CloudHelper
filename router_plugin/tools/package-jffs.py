@@ -25,7 +25,7 @@ helper_path = root / 'bin/arm/quic-carrier'
 if args.profile == 'ax56uv2':
     helper = helper_path.read_bytes()
     if helper[:6] != b'\x7fELF\x01\x01' or int.from_bytes(helper[18:20], 'little') != 40:
-        raise SystemExit('Require an ARM ELF for the outbound QUIC carrier')
+        raise SystemExit('Require an ARM ELF for the QUIC carrier')
     data['payload/quic-carrier'] = helper
 data['.valid']=b'hnd\n'
 data['device-profile']=(args.profile+'\n').encode()
@@ -71,7 +71,7 @@ report = {
     'product': 'asus_56uv2' if args.profile=='ax56uv2' else 'asus_be86u',
     'device_profile':args.profile,'release_id': release, 'deployment': 'stock-asuswrt-jffs',
     'version':validation['version'],
-    'language': 'C', 'transport': 'TCP/TLS and outbound QUIC' if 'payload/quic-carrier' in data else 'TCP/TLS',
+    'language': 'C', 'transport': 'TCP/TLS and QUIC (HTTP/3)' if 'payload/quic-carrier' in data else 'TCP/TLS',
     'management': 'stock ASUS authenticated menu and management port',
     'boot_persistence': ('automatic on verified 39125_koolcenter startup hooks; manual SSH bootstrap on official 39436' if args.profile=='be86u' else
         'automatic on verified 49559_koolshare or CloudHelper minimal JFFS-start firmware; manual SSH bootstrap on unmodified stock firmware'),
@@ -80,6 +80,8 @@ report = {
     'files': {name: {'bytes': len(body), 'sha256': hashlib.sha256(body).hexdigest()} for name, body in data.items()},
     'uncompressed_bytes': sum(map(len, data.values())),
 }
+if 'payload/quic-carrier' in data:
+    report['third_party_notices'] = (helper_path.parent / 'quic-carrier-notices.txt').read_text(encoding='utf-8')
 data['manifest.json'] = (json.dumps(report, indent=2) + '\n').encode()
 out = root / 'artifacts/jffs'
 out.mkdir(parents=True, exist_ok=True)
