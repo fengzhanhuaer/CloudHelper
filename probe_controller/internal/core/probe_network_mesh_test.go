@@ -218,8 +218,10 @@ func TestDashboardMeshHandlerPeriodsDesensitizationAndETag(t *testing.T) {
 		probeRuntimeStore.mu.Unlock()
 	})
 
-	updateProbeRuntimeReportWithPlatform("1", []string{"203.0.113.11"}, nil, probeSystemMetrics{}, "v9.9.9-secret", "linux", "linux", "amd64", 100, nil)
-	updateProbeRuntimeReportWithPlatform("2", []string{"198.51.100.22"}, nil, probeSystemMetrics{}, "v9.9.9-secret", "linux", "linux", "amd64", 100, nil)
+	t.Cleanup(SeedProbeIPMetaCacheForTest("203.0.113.11", "China Hong Kong", "电信 CN2"))
+	t.Cleanup(SeedProbeIPMetaCacheForTest("198.51.100.22", "Japan Tokyo", "中国联通"))
+	updateProbeRuntimeReportWithPlatform("1", []string{"10.0.0.1", "203.0.113.11"}, []string{"fe80::1"}, probeSystemMetrics{}, "v9.9.9-secret", "linux", "linux", "amd64", 100, nil)
+	updateProbeRuntimeReportWithPlatform("2", []string{"192.168.1.2", "198.51.100.22"}, nil, probeSystemMetrics{}, "v9.9.9-secret", "linux", "linux", "amd64", 100, nil)
 
 	now := time.Now().UTC().Truncate(time.Hour)
 	// Seed raw records spanning 90d, 10d, 2h, and 10m ago, then compact via retention sweep.
@@ -304,7 +306,7 @@ func TestDashboardMeshHandlerPeriodsDesensitizationAndETag(t *testing.T) {
 			}
 		}
 		bodyStr := string(rawBody)
-		for _, forbidden := range []string{"198.51.100.22", "203.0.113.11", "v9.9.9-secret", "raw-internal-diag-secret", "node_id", "Android-Phone", "Unused-Idle-Node"} {
+		for _, forbidden := range []string{"198.51.100.22", "203.0.113.11", "v9.9.9-secret", "raw-internal-diag-secret", "node_id", "Android-Phone", "Unused-Idle-Node", "内网", "链路本地"} {
 			if strings.Contains(bodyStr, forbidden) {
 				t.Fatalf("period=%s leaked forbidden value %q in %s", tc.period, forbidden, bodyStr)
 			}
@@ -319,6 +321,9 @@ func TestDashboardMeshHandlerPeriodsDesensitizationAndETag(t *testing.T) {
 		}
 		if len(payload.Nodes) != 2 || len(payload.SourceNodes) != 1 || payload.SourceNodes[0].NodeNo != 1 || len(payload.TargetNodes) != 1 || payload.TargetNodes[0].NodeNo != 2 || len(payload.Cells) != 1 || payload.Cells[0].IPv4 == nil {
 			t.Fatalf("period=%s unexpected nodes/cells: %+v", tc.period, payload)
+		}
+		if payload.SourceNodes[0].IPv4Carrier != "电信 CN2" || payload.TargetNodes[0].IPv4Carrier != "中国联通" {
+			t.Fatalf("period=%s unexpected carriers: src=%+v dst=%+v", tc.period, payload.SourceNodes[0], payload.TargetNodes[0])
 		}
 		if len(payload.Cells[0].IPv4.Points) < tc.minPoints {
 			t.Fatalf("period=%s points=%d, want >= %d: %+v", tc.period, len(payload.Cells[0].IPv4.Points), tc.minPoints, payload.Cells[0].IPv4.Points)

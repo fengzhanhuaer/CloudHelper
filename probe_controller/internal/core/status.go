@@ -193,6 +193,8 @@ type dashboardPublicProbeItem struct {
 	VendorName           string                        `json:"vendor_name,omitempty"`
 	VendorURL            string                        `json:"vendor_url,omitempty"`
 	Locations            []string                      `json:"locations,omitempty"`
+	IPv4Carrier          string                        `json:"ipv4_carrier,omitempty"`
+	IPv6Carrier          string                        `json:"ipv6_carrier,omitempty"`
 	Online               bool                          `json:"online"`
 	LastSeen             string                        `json:"last_seen"`
 	MachineUptimeSeconds int64                         `json:"machine_uptime_seconds,omitempty"`
@@ -228,13 +230,15 @@ type dashboardPublicNetworkSeries struct {
 }
 
 type dashboardPublicNetworkProbeItem struct {
-	NodeNo     int                            `json:"node_no"`
-	NodeName   string                         `json:"node_name"`
-	VendorName string                         `json:"vendor_name,omitempty"`
-	VendorURL  string                         `json:"vendor_url,omitempty"`
-	Locations  []string                       `json:"locations,omitempty"`
-	Scale      string                         `json:"scale"`
-	Series     []dashboardPublicNetworkSeries `json:"series"`
+	NodeNo      int                            `json:"node_no"`
+	NodeName    string                         `json:"node_name"`
+	VendorName  string                         `json:"vendor_name,omitempty"`
+	VendorURL   string                         `json:"vendor_url,omitempty"`
+	Locations   []string                       `json:"locations,omitempty"`
+	IPv4Carrier string                         `json:"ipv4_carrier,omitempty"`
+	IPv6Carrier string                         `json:"ipv6_carrier,omitempty"`
+	Scale       string                         `json:"scale"`
+	Series      []dashboardPublicNetworkSeries `json:"series"`
 }
 
 type dashboardNetworkWeightedPoint struct {
@@ -304,12 +308,15 @@ func publicDashboardProbeMetrics() []dashboardPublicProbeItem {
 			logControllerWarnf("failed to load probe traffic: node=%s err=%v", normalizedID, trafficErr)
 			traffic = probeTrafficUsage{StartDay: meta.trafficStartDay}
 		}
+		v4Carrier, v6Carrier := dashboardProbeRuntimeCarriers(rt)
 		out = append(out, dashboardPublicProbeItem{
 			NodeNo:               nodeNo,
 			NodeName:             nodeName,
 			VendorName:           meta.vendor,
 			VendorURL:            meta.vendorURL,
 			Locations:            dashboardProbeRuntimeLocations(rt),
+			IPv4Carrier:          v4Carrier,
+			IPv6Carrier:          v6Carrier,
 			Online:               rt.Online,
 			LastSeen:             strings.TrimSpace(rt.LastSeen),
 			MachineUptimeSeconds: machineUptimeSeconds,
@@ -430,9 +437,17 @@ func dashboardProbeNetworkFromIndexedTasks(nodeID string, matched []probeNetwork
 func dashboardProbeRuntimeLocations(rt probeRuntimeStatus) []string {
 	values := make([]string, 0, len(rt.IPLocations))
 	seen := map[string]struct{}{}
-	for _, ip := range append(append([]string{}, rt.IPv4...), rt.IPv6...) {
-		label := strings.TrimSpace(rt.IPLocations[strings.TrimSpace(ip)])
-		if label == "" || label == "未知" {
+	candidates := append(append([]string{}, rt.IPv4...), rt.IPv6...)
+	if wan := strings.TrimSpace(rt.WANIP); wan != "" {
+		candidates = append(candidates, wan)
+	}
+	for _, rawIP := range candidates {
+		ip := strings.TrimSpace(rawIP)
+		if !isPublicIPString(ip) {
+			continue
+		}
+		label := strings.TrimSpace(rt.IPLocations[ip])
+		if isLocalOrUnknownProbeLocationLabel(label) {
 			continue
 		}
 		if _, ok := seen[label]; ok {
@@ -443,6 +458,38 @@ func dashboardProbeRuntimeLocations(rt probeRuntimeStatus) []string {
 	}
 	sort.Strings(values)
 	return values
+}
+
+func dashboardProbeRuntimeCarriers(rt probeRuntimeStatus) (string, string) {
+	if len(rt.IPCarriers) == 0 {
+		return "", ""
+	}
+	groups := collectCloudflareIPs(rt.IPv4, rt.IPv6)
+	var v4Carrier, v6Carrier string
+	for _, ip := range groups.PublicIPv4 {
+		if c := strings.TrimSpace(rt.IPCarriers[ip]); c != "" {
+			v4Carrier = c
+			break
+		}
+	}
+	for _, ip := range groups.PublicIPv6 {
+		if c := strings.TrimSpace(rt.IPCarriers[ip]); c != "" {
+			v6Carrier = c
+			break
+		}
+	}
+	if wan := strings.TrimSpace(rt.WANIP); wan != "" && isPublicIPString(wan) {
+		if c := strings.TrimSpace(rt.IPCarriers[wan]); c != "" {
+			if strings.Contains(wan, ":") {
+				if v6Carrier == "" {
+					v6Carrier = c
+				}
+			} else if v4Carrier == "" {
+				v4Carrier = c
+			}
+		}
+	}
+	return v4Carrier, v6Carrier
 }
 
 func publicDashboardNetworkMetrics(scale string) []dashboardPublicNetworkProbeItem {
@@ -536,16 +583,19 @@ func publicDashboardNetworkMetrics(scale string) []dashboardPublicNetworkProbeIt
 			}
 		}
 		rt, _ := getProbeRuntime(nodeID)
+		v4Carrier, v6Carrier := dashboardProbeRuntimeCarriers(rt)
 		results, history := loadProbeNetworkMonitorChartHistoryForNode(nodeID)
 		acc := &nodeAccumulator{
 			item: &dashboardPublicNetworkProbeItem{
-				NodeNo:     nodeNo,
-				NodeName:   nodeName,
-				VendorName: meta.vendor,
-				VendorURL:  meta.vendorURL,
-				Locations:  dashboardProbeRuntimeLocations(rt),
-				Scale:      scale,
-				Series:     []dashboardPublicNetworkSeries{},
+				NodeNo:      nodeNo,
+				NodeName:    nodeName,
+				VendorName:  meta.vendor,
+				VendorURL:   meta.vendorURL,
+				Locations:   dashboardProbeRuntimeLocations(rt),
+				IPv4Carrier: v4Carrier,
+				IPv6Carrier: v6Carrier,
+				Scale:       scale,
+				Series:      []dashboardPublicNetworkSeries{},
 			},
 			points: map[string][]dashboardNetworkWeightedPoint{},
 		}

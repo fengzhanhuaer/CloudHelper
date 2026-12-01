@@ -108,6 +108,7 @@ type probeRuntimeStatus struct {
 	IPv4                      []string                       `json:"ipv4,omitempty"`
 	IPv6                      []string                       `json:"ipv6,omitempty"`
 	IPLocations               map[string]string              `json:"ip_locations,omitempty"`
+	IPCarriers                map[string]string              `json:"ip_carriers,omitempty"`
 	Version                   string                         `json:"version,omitempty"`
 	BuildKind                 string                         `json:"build_kind,omitempty"`
 	SpecialExit               probeSpecialExitRuntimeReport  `json:"special_exit,omitempty"`
@@ -343,6 +344,7 @@ func updateProbeRuntimeReportWithPlatformAndBuffers(nodeID string, ipv4 []string
 	var previousIPv4 []string
 	var previousIPv6 []string
 	nextIPLocations := map[string]string{}
+	nextIPCarriers := map[string]string{}
 	pendingResolveIPs := make([]string, 0)
 	seenIPs := map[string]struct{}{}
 
@@ -351,43 +353,49 @@ func updateProbeRuntimeReportWithPlatformAndBuffers(nodeID string, ipv4 []string
 	if ok {
 		previousIPv4 = append(previousIPv4, current.IPv4...)
 		previousIPv6 = append(previousIPv6, current.IPv6...)
-		for _, ip := range append(append([]string{}, nextIPv4...), nextIPv6...) {
-			if _, seen := seenIPs[ip]; seen {
-				continue
-			}
-			seenIPs[ip] = struct{}{}
-			if current.IPLocations != nil {
-				if label := strings.TrimSpace(current.IPLocations[ip]); label != "" {
-					nextIPLocations[ip] = label
-					continue
-				}
-			}
-			if localLabel := detectLocalProbeIPLocation(ip); localLabel != "" {
-				nextIPLocations[ip] = localLabel
-				continue
-			}
-			if cached := getCachedProbeIPLocation(ip); cached != "" {
-				nextIPLocations[ip] = cached
-				continue
-			}
-			pendingResolveIPs = append(pendingResolveIPs, ip)
+	}
+	for _, ip := range append(append([]string{}, nextIPv4...), nextIPv6...) {
+		if _, seen := seenIPs[ip]; seen {
+			continue
 		}
-	} else {
-		for _, ip := range append(append([]string{}, nextIPv4...), nextIPv6...) {
-			if _, seen := seenIPs[ip]; seen {
-				continue
-			}
-			seenIPs[ip] = struct{}{}
-			if localLabel := detectLocalProbeIPLocation(ip); localLabel != "" {
-				nextIPLocations[ip] = localLabel
-				continue
-			}
-			if cached := getCachedProbeIPLocation(ip); cached != "" {
-				nextIPLocations[ip] = cached
-				continue
-			}
-			pendingResolveIPs = append(pendingResolveIPs, ip)
+		seenIPs[ip] = struct{}{}
+		if localLabel := detectLocalProbeIPLocation(ip); localLabel != "" {
+			nextIPLocations[ip] = localLabel
+			continue
 		}
+		existingLoc := ""
+		existingCarrier := ""
+		if ok && current.IPLocations != nil {
+			existingLoc = strings.TrimSpace(current.IPLocations[ip])
+		}
+		if ok && current.IPCarriers != nil {
+			existingCarrier = strings.TrimSpace(current.IPCarriers[ip])
+		}
+		if existingLoc != "" && existingCarrier != "" {
+			nextIPLocations[ip] = existingLoc
+			nextIPCarriers[ip] = existingCarrier
+			continue
+		}
+		if cachedLoc, cachedCarrier, found := getCachedProbeIPMeta(ip); found {
+			if cachedLoc != "" {
+				nextIPLocations[ip] = cachedLoc
+			} else if existingLoc != "" {
+				nextIPLocations[ip] = existingLoc
+			}
+			if cachedCarrier != "" {
+				nextIPCarriers[ip] = cachedCarrier
+			} else if existingCarrier != "" {
+				nextIPCarriers[ip] = existingCarrier
+			}
+			continue
+		}
+		if existingLoc != "" {
+			nextIPLocations[ip] = existingLoc
+		}
+		if existingCarrier != "" {
+			nextIPCarriers[ip] = existingCarrier
+		}
+		pendingResolveIPs = append(pendingResolveIPs, ip)
 	}
 	current.NodeID = nodeID
 	current.Online = true
@@ -398,6 +406,7 @@ func updateProbeRuntimeReportWithPlatformAndBuffers(nodeID string, ipv4 []string
 	current.IPv4 = nextIPv4
 	current.IPv6 = nextIPv6
 	current.IPLocations = nextIPLocations
+	current.IPCarriers = nextIPCarriers
 	current.Version = strings.TrimSpace(version)
 	current.System = metrics
 	current.MachineUptimeSeconds = normalizeProbeMachineUptimeSeconds(machineUptimeSeconds)

@@ -412,13 +412,15 @@ type mngProbeMeshUpdateRequest struct {
 }
 
 type mngProbeMeshNodeItem struct {
-	NodeID     string   `json:"node_id"`
-	NodeNo     int      `json:"node_no"`
-	NodeName   string   `json:"node_name"`
-	Online     bool     `json:"online"`
-	Locations  []string `json:"locations,omitempty"`
-	PublicIPv4 string   `json:"public_ipv4,omitempty"`
-	PublicIPv6 string   `json:"public_ipv6,omitempty"`
+	NodeID      string   `json:"node_id"`
+	NodeNo      int      `json:"node_no"`
+	NodeName    string   `json:"node_name"`
+	Online      bool     `json:"online"`
+	Locations   []string `json:"locations,omitempty"`
+	PublicIPv4  string   `json:"public_ipv4,omitempty"`
+	PublicIPv6  string   `json:"public_ipv6,omitempty"`
+	IPv4Carrier string   `json:"ipv4_carrier,omitempty"`
+	IPv6Carrier string   `json:"ipv6_carrier,omitempty"`
 }
 
 type mngProbeMeshLatestItem struct {
@@ -469,15 +471,18 @@ func buildMngProbeMeshOverview() mngProbeMeshOverview {
 		}
 		rt, _ := getProbeRuntime(nodeID)
 		pubV4, pubV6 := resolveProbePublicIPs(rt)
+		v4Carrier, v6Carrier := dashboardProbeRuntimeCarriers(rt)
 		onlineByID[nodeID] = rt.Online
 		nodes = append(nodes, mngProbeMeshNodeItem{
-			NodeID:     nodeID,
-			NodeNo:     node.NodeNo,
-			NodeName:   strings.TrimSpace(node.NodeName),
-			Online:     rt.Online,
-			Locations:  dashboardProbeRuntimeLocations(rt),
-			PublicIPv4: pubV4,
-			PublicIPv6: pubV6,
+			NodeID:      nodeID,
+			NodeNo:      node.NodeNo,
+			NodeName:    strings.TrimSpace(node.NodeName),
+			Online:      rt.Online,
+			Locations:   dashboardProbeRuntimeLocations(rt),
+			PublicIPv4:  pubV4,
+			PublicIPv6:  pubV6,
+			IPv4Carrier: v4Carrier,
+			IPv6Carrier: v6Carrier,
 		})
 	}
 	sort.Slice(nodes, func(i, j int) bool {
@@ -561,10 +566,12 @@ func buildMngProbeMeshOverview() mngProbeMeshOverview {
 // Public dashboard mesh DTOs. Security note: /dashboard/* is public.
 // Never expose node_id, IP addresses, version, or raw diagnostic errors here.
 type dashboardPublicMeshNode struct {
-	NodeNo    int      `json:"node_no"`
-	NodeName  string   `json:"node_name"`
-	Locations []string `json:"locations,omitempty"`
-	Online    bool     `json:"online"`
+	NodeNo      int      `json:"node_no"`
+	NodeName    string   `json:"node_name"`
+	Locations   []string `json:"locations,omitempty"`
+	IPv4Carrier string   `json:"ipv4_carrier,omitempty"`
+	IPv6Carrier string   `json:"ipv6_carrier,omitempty"`
+	Online      bool     `json:"online"`
 }
 
 type dashboardPublicMeshSeries struct {
@@ -642,11 +649,13 @@ func publicDashboardMeshMetrics(period string) dashboardPublicMeshPayload {
 	ProbeStore.mu.RUnlock()
 
 	type eligibleMeta struct {
-		nodeID    string
-		nodeNo    int
-		nodeName  string
-		locations []string
-		online    bool
+		nodeID      string
+		nodeNo      int
+		nodeName    string
+		locations   []string
+		ipv4Carrier string
+		ipv6Carrier string
+		online      bool
 	}
 	metaByID := make(map[string]eligibleMeta, len(rawNodes))
 	for _, node := range rawNodes {
@@ -658,12 +667,15 @@ func publicDashboardMeshMetrics(period string) dashboardPublicMeshPayload {
 			continue
 		}
 		rt, _ := getProbeRuntime(nodeID)
+		v4Carrier, v6Carrier := dashboardProbeRuntimeCarriers(rt)
 		metaByID[nodeID] = eligibleMeta{
-			nodeID:    nodeID,
-			nodeNo:    node.NodeNo,
-			nodeName:  strings.TrimSpace(node.NodeName),
-			locations: dashboardProbeRuntimeLocations(rt),
-			online:    rt.Online,
+			nodeID:      nodeID,
+			nodeNo:      node.NodeNo,
+			nodeName:    strings.TrimSpace(node.NodeName),
+			locations:   dashboardProbeRuntimeLocations(rt),
+			ipv4Carrier: v4Carrier,
+			ipv6Carrier: v6Carrier,
+			online:      rt.Online,
 		}
 	}
 
@@ -703,10 +715,12 @@ func publicDashboardMeshMetrics(period string) dashboardPublicMeshPayload {
 		for id := range idSet {
 			meta := metaByID[id]
 			list = append(list, dashboardPublicMeshNode{
-				NodeNo:    meta.nodeNo,
-				NodeName:  meta.nodeName,
-				Locations: meta.locations,
-				Online:    meta.online,
+				NodeNo:      meta.nodeNo,
+				NodeName:    meta.nodeName,
+				Locations:   meta.locations,
+				IPv4Carrier: meta.ipv4Carrier,
+				IPv6Carrier: meta.ipv6Carrier,
+				Online:      meta.online,
 			})
 		}
 		sort.Slice(list, func(i, j int) bool {

@@ -115,7 +115,13 @@ func TestDashboardProbesExposeRuntimeLocations(t *testing.T) {
 	t.Cleanup(core.ResetProbeRuntimeStoreForTest)
 	restoreStore := core.SetProbeNodesAndNetworkMonitorTasksForTest(map[int]string{1: "probe-a"}, nil)
 	t.Cleanup(restoreStore)
-	core.UpdateProbeRuntimeReportWithIPsForTest("1", []string{"10.0.0.8", "192.168.1.9"}, nil)
+	t.Cleanup(core.SeedProbeIPMetaCacheForTest("8.8.8.8", "United States California", "Google"))
+	t.Cleanup(core.SeedProbeIPMetaCacheForTest("2001:4860:4860::8888", "United States California", "中国电信"))
+	core.UpdateProbeRuntimeReportWithIPsForTest(
+		"1",
+		[]string{"10.0.0.8", "192.168.1.9", "169.254.1.2", "8.8.8.8"},
+		[]string{"fe80::1", "fd00::1", "2001:4860:4860::8888"},
+	)
 	mux := core.NewMux()
 
 	req := httptest.NewRequest(http.MethodGet, "/dashboard/probes", nil)
@@ -127,8 +133,10 @@ func TestDashboardProbesExposeRuntimeLocations(t *testing.T) {
 	}
 	var payload struct {
 		Items []struct {
-			NodeNo    int      `json:"node_no"`
-			Locations []string `json:"locations"`
+			NodeNo      int      `json:"node_no"`
+			Locations   []string `json:"locations"`
+			IPv4Carrier string   `json:"ipv4_carrier"`
+			IPv6Carrier string   `json:"ipv6_carrier"`
 		} `json:"items"`
 	}
 	if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
@@ -137,8 +145,11 @@ func TestDashboardProbesExposeRuntimeLocations(t *testing.T) {
 	if len(payload.Items) != 1 || payload.Items[0].NodeNo != 1 {
 		t.Fatalf("unexpected probe items: %+v", payload.Items)
 	}
-	if len(payload.Items[0].Locations) != 1 || payload.Items[0].Locations[0] != "内网" {
-		t.Fatalf("locations=%v, want [内网]", payload.Items[0].Locations)
+	if len(payload.Items[0].Locations) != 1 || payload.Items[0].Locations[0] != "United States California" {
+		t.Fatalf("locations=%v, want only public address [United States California] without local/private tags", payload.Items[0].Locations)
+	}
+	if payload.Items[0].IPv4Carrier != "Google" || payload.Items[0].IPv6Carrier != "中国电信" {
+		t.Fatalf("carriers=%q/%q, want Google/中国电信", payload.Items[0].IPv4Carrier, payload.Items[0].IPv6Carrier)
 	}
 }
 
@@ -231,7 +242,8 @@ func TestDashboardNetworkExposesLocationsAndVendor(t *testing.T) {
 		{NodeNo: 1, NodeName: "probe-a", TargetSystem: "linux", VendorName: "Acme", VendorURL: "https://vendor.example.com"},
 	}, map[string]string{"task-1": "外网测试"})
 	t.Cleanup(restoreStore)
-	core.UpdateProbeRuntimeReportWithIPsForTest("1", []string{"10.0.0.8"}, nil)
+	t.Cleanup(core.SeedProbeIPMetaCacheForTest("1.1.1.1", "Japan Tokyo", "Cloudflare"))
+	core.UpdateProbeRuntimeReportWithIPsForTest("1", []string{"10.0.0.8", "1.1.1.1"}, []string{"fe80::1"})
 	if err := core.AppendProbeNetworkMonitorResultForTest("1", "task-1", time.Now().UTC().Add(-time.Minute).Format(time.RFC3339), 23.5, 1.5); err != nil {
 		t.Fatalf("AppendProbeNetworkMonitorResultForTest failed: %v", err)
 	}
@@ -246,10 +258,12 @@ func TestDashboardNetworkExposesLocationsAndVendor(t *testing.T) {
 	}
 	var payload struct {
 		Items []struct {
-			NodeNo     int      `json:"node_no"`
-			VendorName string   `json:"vendor_name"`
-			VendorURL  string   `json:"vendor_url"`
-			Locations  []string `json:"locations"`
+			NodeNo      int      `json:"node_no"`
+			VendorName  string   `json:"vendor_name"`
+			VendorURL   string   `json:"vendor_url"`
+			Locations   []string `json:"locations"`
+			IPv4Carrier string   `json:"ipv4_carrier"`
+			IPv6Carrier string   `json:"ipv6_carrier"`
 		} `json:"items"`
 	}
 	if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
@@ -261,8 +275,11 @@ func TestDashboardNetworkExposesLocationsAndVendor(t *testing.T) {
 	if payload.Items[0].VendorName != "Acme" || payload.Items[0].VendorURL != "https://vendor.example.com" {
 		t.Fatalf("vendor=%q/%q", payload.Items[0].VendorName, payload.Items[0].VendorURL)
 	}
-	if len(payload.Items[0].Locations) != 1 || payload.Items[0].Locations[0] != "内网" {
-		t.Fatalf("locations=%v, want [内网]", payload.Items[0].Locations)
+	if len(payload.Items[0].Locations) != 1 || payload.Items[0].Locations[0] != "Japan Tokyo" {
+		t.Fatalf("locations=%v, want [Japan Tokyo]", payload.Items[0].Locations)
+	}
+	if payload.Items[0].IPv4Carrier != "Cloudflare" || payload.Items[0].IPv6Carrier != "" {
+		t.Fatalf("carriers=%q/%q, want Cloudflare/empty", payload.Items[0].IPv4Carrier, payload.Items[0].IPv6Carrier)
 	}
 }
 

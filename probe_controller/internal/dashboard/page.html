@@ -1495,6 +1495,57 @@
         .mesh-strip.slots-30 {
             grid-template-columns: repeat(30, minmax(0, 1fr));
         }
+        .meta-chip.carrier-v4 {
+            color: #a7f3d0;
+            border-color: rgba(52, 211, 153, 0.3);
+            background: rgba(16, 185, 129, 0.1);
+            gap: 4px;
+        }
+        .meta-chip.carrier-v6 {
+            color: #bfdbfe;
+            border-color: rgba(96, 165, 250, 0.32);
+            background: rgba(59, 130, 246, 0.12);
+            gap: 4px;
+        }
+        .carrier-badge {
+            font-size: 9.5px;
+            font-weight: 700;
+            letter-spacing: 0.03em;
+            opacity: 0.88;
+        }
+        .mesh-node-carriers {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px;
+            margin-top: 4px;
+        }
+        .mesh-table thead .mesh-node-carriers {
+            justify-content: center;
+        }
+        .mesh-carrier-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+            padding: 1px 5px;
+            border-radius: 4px;
+            font-size: 10px;
+            line-height: 1.3;
+            max-width: 150px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            border: 1px solid transparent;
+        }
+        .mesh-carrier-pill.v4 {
+            color: #a7f3d0;
+            background: rgba(16, 185, 129, 0.11);
+            border-color: rgba(52, 211, 153, 0.28);
+        }
+        .mesh-carrier-pill.v6 {
+            color: #bfdbfe;
+            background: rgba(59, 130, 246, 0.12);
+            border-color: rgba(96, 165, 250, 0.3);
+        }
     </style>
 </head>
 <body>
@@ -1790,7 +1841,34 @@
 
         function formatLocations(locations) {
             if (!Array.isArray(locations)) return [];
-            return locations.map((x) => String(x || '').trim()).filter(Boolean);
+            const hidden = new Set(['内网', '内网IPv6', '链路本地', '本机回环', '未指定地址', '未知']);
+            return locations.map((x) => String(x || '').trim()).filter((x) => x && !hidden.has(x));
+        }
+
+        function formatCarrierChips(item) {
+            const chips = [];
+            const v4 = String((item && item.ipv4_carrier) || '').trim();
+            const v6 = String((item && item.ipv6_carrier) || '').trim();
+            if (v4) {
+                chips.push('<span class="meta-chip carrier-v4" title="IPv4 运营商: ' + escapeHTML(v4) + '"><span class="carrier-badge mono">V4</span>' + escapeHTML(v4) + '</span>');
+            }
+            if (v6) {
+                chips.push('<span class="meta-chip carrier-v6" title="IPv6 运营商: ' + escapeHTML(v6) + '"><span class="carrier-badge mono">V6</span>' + escapeHTML(v6) + '</span>');
+            }
+            return chips;
+        }
+
+        function formatMeshNodeCarriers(node) {
+            const pills = [];
+            const v4 = String((node && node.ipv4_carrier) || '').trim();
+            const v6 = String((node && node.ipv6_carrier) || '').trim();
+            if (v4) {
+                pills.push('<span class="mesh-carrier-pill v4" title="IPv4 运营商: ' + escapeHTML(v4) + '"><span class="mono">V4</span> ' + escapeHTML(v4) + '</span>');
+            }
+            if (v6) {
+                pills.push('<span class="mesh-carrier-pill v6" title="IPv6 运营商: ' + escapeHTML(v6) + '"><span class="mono">V6</span> ' + escapeHTML(v6) + '</span>');
+            }
+            return pills.length ? '<div class="mesh-node-carriers">' + pills.join('') + '</div>' : '';
         }
 
         function formatHMS(seconds) {
@@ -2312,7 +2390,9 @@
                     displayNodeName(item, idx),
                     String(nodeNoOf(item) || ''),
                     String(item.vendor_name || ''),
-                    formatLocations(item.locations).join(' ')
+                    formatLocations(item.locations).join(' '),
+                    String(item.ipv4_carrier || ''),
+                    String(item.ipv6_carrier || '')
                 ].join(' ').toLowerCase();
                 return haystack.includes(q);
             });
@@ -2387,6 +2467,7 @@
                 const chips = [];
                 if (vendorHTML) chips.push('<span class="meta-chip">' + vendorHTML + '</span>');
                 locs.forEach((loc) => chips.push('<span class="meta-chip">' + escapeHTML(loc) + '</span>'));
+                formatCarrierChips(item).forEach((chip) => chips.push(chip));
                 const metaRow = chips.length ? '<div class="probe-meta-tags">' + chips.join('') + '</div>' : '';
                 const machineUptime = formatMachineUptime(item.machine_uptime_seconds);
                 const bootTime = formatDateTime(item.machine_boot_time);
@@ -2443,6 +2524,8 @@
                 const subBits = [];
                 if (vendorHTML) subBits.push(vendorHTML);
                 if (locs.length) subBits.push(escapeHTML(locs.join(' / ')));
+                if (item.ipv4_carrier) subBits.push('<span style="color:#a7f3d0">V4: ' + escapeHTML(item.ipv4_carrier) + '</span>');
+                if (item.ipv6_carrier) subBits.push('<span style="color:#bfdbfe">V6: ' + escapeHTML(item.ipv6_carrier) + '</span>');
 
                 const cpuPct = probePercentMetric(null, null, sys.cpu_percent);
                 const ramPct = probePercentMetric(sys.memory_used_bytes, sys.memory_total_bytes, sys.memory_used_percent);
@@ -2636,6 +2719,8 @@
                     String(nodeNoOf(item) || ''),
                     String(item.vendor_name || ''),
                     formatLocations(item.locations).join(' '),
+                    String(item.ipv4_carrier || ''),
+                    String(item.ipv6_carrier || ''),
                     taskNames
                 ].join(' ').toLowerCase();
                 return haystack.includes(q);
@@ -2661,6 +2746,7 @@
                 const chips = [];
                 if (vendorHTML) chips.push('<span class="meta-chip">' + vendorHTML + '</span>');
                 locs.forEach((loc) => chips.push('<span class="meta-chip">' + escapeHTML(loc) + '</span>'));
+                formatCarrierChips(item).forEach((chip) => chips.push(chip));
                 const metaRow = chips.length ? '<div class="probe-meta-tags">' + chips.join('') + '</div>' : '';
 
                 const onlineKnown = state.probeOnlineMap.has(key);
@@ -3491,6 +3577,7 @@
                     + '<span>' + escapeHTML(name) + '</span>'
                     + '</div>'
                     + (loc ? '<div class="mesh-node-loc" title="' + escapeHTML(loc) + '">' + escapeHTML(loc) + '</div>' : '')
+                    + formatMeshNodeCarriers(dst)
                     + '</th>';
             }).join('');
 
@@ -3521,6 +3608,7 @@
                     + '<span>' + escapeHTML(srcName) + '</span>'
                     + '</div>'
                     + (srcLoc ? '<div class="mesh-node-loc" title="' + escapeHTML(srcLoc) + '">' + escapeHTML(srcLoc) + '</div>' : '')
+                    + formatMeshNodeCarriers(src)
                     + '</th>'
                     + tds
                     + '</tr>';

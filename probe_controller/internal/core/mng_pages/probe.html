@@ -1940,11 +1940,13 @@
         const name = String(dst.node_name || `#${dst.node_no}`).trim();
         const v4 = String(dst.public_ipv4 || '').trim();
         const v6 = String(dst.public_ipv6 || '').trim();
+        const v4Carrier = String(dst.ipv4_carrier || '').trim();
+        const v6Carrier = String(dst.ipv6_carrier || '').trim();
         const v4Badge = v4
-          ? `<span class="mesh-ip-tag ok-v4" title="公网 IPv4: ${escapeHTML(v4)}">v4</span>`
+          ? `<span class="mesh-ip-tag ok-v4" title="公网 IPv4: ${escapeHTML(v4)}${v4Carrier ? ' · ' + escapeHTML(v4Carrier) : ''}">v4${v4Carrier ? ' ' + escapeHTML(v4Carrier) : ''}</span>`
           : '<span class="mesh-ip-tag" title="暂未上报公网 IPv4">无v4</span>';
         const v6Badge = v6
-          ? `<span class="mesh-ip-tag ok-v6" title="公网 IPv6: ${escapeHTML(v6)}">v6</span>`
+          ? `<span class="mesh-ip-tag ok-v6" title="公网 IPv6: ${escapeHTML(v6)}${v6Carrier ? ' · ' + escapeHTML(v6Carrier) : ''}">v6${v6Carrier ? ' ' + escapeHTML(v6Carrier) : ''}</span>`
           : '<span class="mesh-ip-tag" title="暂未上报公网 IPv6">无v6</span>';
         return `
           <th>
