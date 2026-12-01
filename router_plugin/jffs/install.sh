@@ -108,7 +108,17 @@ fi
 free=$(df -k /jffs | awk 'END {print $4}')
 test "$free" -ge 2048 || { echo 'Keep at least 2 MiB free for install/rollback' >&2;exit 1; }
 test ! -e "$base/releases/$id" || { echo 'Release path already exists; verify it before reuse' >&2;exit 1; }
-staging=$(mktemp -d "$base/releases/.install.XXXXXX")
+# Some ASUS BusyBox builds omit mktemp. Reserve a private directory atomically.
+attempt=0
+while :;do
+    staging="$base/releases/.install.$$.$attempt"
+    if mkdir "$staging" 2>/dev/null;then break;fi
+    attempt=$((attempt+1))
+    if test "$attempt" -ge 16 || { ! test -e "$staging" && ! test -L "$staging"; };then
+        echo 'Cannot create installation staging directory in JFFS' >&2
+        exit 1
+    fi
+done
 trap 'rm -rf "$staging"' EXIT
 cp -R payload/. "$staging/"
 chmod 700 "$staging/cloudhelper-router-plugin" "$staging/service"
