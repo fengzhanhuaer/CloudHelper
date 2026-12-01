@@ -448,6 +448,74 @@ static int incoming_request(picoquic_cnx_t *cnx,uint8_t *bytes,size_t length,
     return 0;
 }
 
+static const char *public_request_method(h3zero_method_enum method)
+{
+    switch(method) {
+    case h3zero_method_get: return "GET";
+    case h3zero_method_head: return "HEAD";
+    case h3zero_method_post: return "POST";
+    case h3zero_method_put: return "PUT";
+    case h3zero_method_delete: return "DELETE";
+    case h3zero_method_options: return "OPTIONS";
+    default: return "request";
+    }
+}
+
+static uint8_t *public_header(uint8_t *bytes,uint8_t *end,const char *name,const char *value)
+{
+    if(!bytes)return NULL;
+    return h3zero_qpack_literal_plus_name_encode(bytes,end,
+        (const uint8_t *)name,strlen(name),(const uint8_t *)value,strlen(value));
+}
+
+static size_t write_public_frame(uint8_t *bytes,uint8_t type,const void *data,size_t length)
+{
+    /* Both frame payloads fit in a two-byte QUIC variable-length integer. */
+    bytes[0]=type;
+    bytes[1]=(uint8_t)(0x40|(length>>8));
+    bytes[2]=(uint8_t)length;
+    memcpy(bytes+3,data,length);
+    return 3+length;
+}
+
+static int send_public_response(picoquic_cnx_t *cnx,h3zero_stream_ctx_t *stream,
+    const vr_public_http_response *response,int head)
+{
+    uint8_t headers[256]={0,0}; /* QPACK field section with no dynamic references. */
+    uint8_t *headers_end=headers+sizeof(headers);
+    char status[16],content_length[24];
+    size_t body_length=strlen(response->body);
+    snprintf(status,sizeof(status),"%03d",response->status);
+    snprintf(content_length,sizeof(content_length),"%zu",body_length);
+    uint8_t *header_end=public_header(headers+2,headers_end,":status",status);
+    header_end=public_header(header_end,headers_end,"content-type",response->content_type);
+    header_end=public_header(header_end,headers_end,"content-length",content_length);
+    if(response->status==401)
+        header_end=public_header(header_end,headers_end,"www-authenticate","Bearer");
+    if(!header_end)return -1;
+
+    uint8_t frames[1024];
+    size_t header_length=(size_t)(header_end-headers);
+    if(!head&&body_length>sizeof(frames)-header_length-6)return -1;
+    size_t offset=write_public_frame(frames,h3zero_frame_header,headers,header_length);
+    if(!head&&body_length)
+        offset+=write_public_frame(frames+offset,h3zero_frame_data,response->body,body_length);
+    return picoquic_add_to_stream_with_ctx(cnx,stream->stream_id,frames,offset,1,stream);
+}
+
+/* Called only for non-CONNECT HTTP/3 request streams. */
+int chvr_pico_public_request(picoquic_cnx_t *cnx,h3zero_stream_ctx_t *stream)
+{
+    const h3zero_header_parts_t *request=&stream->ps.stream_state.header;
+    vr_public_http_response response;
+    if(!vr_public_http_build(public_request_method(request->method),(const char *)request->path,request->path_length,&response)) {
+        int rc=send_public_response(cnx,stream,&response,request->method==h3zero_method_head);
+        json_object_put(response.payload);
+        if(!rc)return 0;
+    }
+    return picoquic_reset_stream(cnx,stream->stream_id,H3ZERO_INTERNAL_ERROR);
+}
+
 typedef struct {
     ptls_openssl_override_verify_certificate_t callback;
     const char *host,*pin;

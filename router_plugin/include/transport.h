@@ -3,6 +3,14 @@
 #include "chvr.h"
 #include <openssl/ssl.h>
 int vr_http_camouflage(SSL *ssl,const char *request,uint64_t deadline);
+typedef struct {
+    int status;
+    const char *reason;
+    const char *content_type;
+    const char *body;
+    json_object *payload;
+} vr_public_http_response;
+int vr_public_http_build(const char *method,const char *path,size_t path_length,vr_public_http_response *response);
 #include <curl/curl.h>
 
 /* Real transport addresses only; business/Fake IP resolution remains IPv4. */

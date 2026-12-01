@@ -1,4 +1,4 @@
-"""Add CloudHelper CONNECT field handling to the pinned picoquic source."""
+"""Add CloudHelper request handling to the pinned picoquic source."""
 import sys
 from pathlib import Path
 
@@ -90,3 +90,11 @@ replace(path, "                    wt_available_protocols, extra, extra_length, 
 replace(root / "h3zero_common.c",
         'o_bytes = h3zero_create_error_frame(o_bytes, o_bytes_max, "501", H3ZERO_USER_AGENT_STRING);\n\t\t\t\t\t}\n\t\t\t\t\telse {',
         'o_bytes = h3zero_create_error_frame(o_bytes, o_bytes_max, stream_ctx->chvr_reject_status ? "401" : "501", H3ZERO_USER_AGENT_STRING);\n\t\t\t\t\t}\n\t\t\t\t\telse {')
+replace(root / "h3zero_common.c", "int h3zero_process_request_frame(",
+        "extern int chvr_pico_public_request(picoquic_cnx_t *, h3zero_stream_ctx_t *);\nint h3zero_process_request_frame(")
+replace(root / "h3zero_common.c", "\t/* Prepare response header */\n\tuint8_t buffer[1024];",
+        """\tif (stream_ctx->ps.stream_state.header.method != h3zero_method_connect)
+\t\treturn chvr_pico_public_request(cnx, stream_ctx);
+
+\t/* Prepare response header */
+\tuint8_t buffer[1024];""")

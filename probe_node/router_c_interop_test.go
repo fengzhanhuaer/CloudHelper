@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -257,6 +258,9 @@ func testRouterCCarrier(t *testing.T, binary string, serverMode bool, helper str
 			cmd.Wait()
 			t.Fatalf("C server not ready: %q %v %s", line, err, stderr.String())
 		}
+		if enableQUIC {
+			checkRouterPublicHTTP3(t, port, server.Certificate())
+		}
 		for _, slot := range []int{2, 263} {
 			conn, _, err := openProbeVirtualRouterBridgeRelayNetConnWithDomainPolicyForSlot(routeID, rule.Secret, "127.0.0.1", port, rule.RouteLayer, probeRouteBridgeRoleToNext, time.Second, true, slot)
 			if err == nil {
@@ -340,6 +344,47 @@ func testRouterCCarrier(t *testing.T, binary string, serverMode bool, helper str
 	}
 	if flowCount != 32 {
 		t.Fatalf("C fixture exited before flow assertions: %d/32", flowCount)
+	}
+}
+
+func checkRouterPublicHTTP3(t *testing.T, port int, cert *x509.Certificate) {
+	t.Helper()
+	roots := x509.NewCertPool()
+	roots.AddCert(cert)
+	transport := &http3.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}}
+	defer transport.Close()
+	client := &http.Client{Transport: transport, Timeout: 3 * time.Second}
+	for _, tc := range []struct {
+		method, path string
+		status       int
+		body         string
+	}{
+		{"GET", "/", 200, "OpenAI-compatible API endpoint"},
+		{"GET", "/?check=1", 200, "OpenAI-compatible API endpoint"},
+		{"GET", "/v1", 401, "invalid_api_key"},
+		{"GET", "/v1/models", 401, "invalid_api_key"},
+		{"POST", "/", 405, "method_not_allowed"},
+		{"GET", "/unknown", 404, "404 page not found"},
+		{"GET", "/api/node/route/relay", 404, "404 page not found"},
+		{"HEAD", "/v1/models", 401, ""},
+	} {
+		req, err := http.NewRequest(tc.method, fmt.Sprintf("https://127.0.0.1:%d%s", port, tc.path), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatalf("HTTP/3 %s %s: %v", tc.method, tc.path, err)
+		}
+		body, readErr := io.ReadAll(res.Body)
+		res.Body.Close()
+		if readErr != nil || res.ProtoMajor != 3 || res.StatusCode != tc.status ||
+			!strings.Contains(string(body), tc.body) || (tc.method == "HEAD" && len(body) != 0) {
+			t.Fatalf("HTTP/3 %s %s: %s %d %q (%v)", tc.method, tc.path, res.Proto, res.StatusCode, body, readErr)
+		}
+		if tc.status == 401 && res.Header.Get("WWW-Authenticate") != "Bearer" {
+			t.Fatalf("HTTP/3 %s %s: missing bearer challenge", tc.method, tc.path)
+		}
 	}
 }
 

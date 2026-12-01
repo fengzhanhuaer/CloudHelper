@@ -2,6 +2,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 module=$PWD
+version=${CHVR_VERSION:-}
+if [[ -z "$version" ]]; then
+    version=v0.0.0-dev
+    if [[ -r "$module/../version" ]]; then
+        version=v$(tr -d '\r\n' < "$module/../version")-dev
+    fi
+fi
+[[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.+-][a-zA-Z0-9.+-]+)?$ ]]
 input=$(realpath "${CHVR_QUIC_INPUTS:?Set CHVR_QUIC_INPUTS to the prepared QUIC sources}")
 output=$1
 mkdir -p "$output"
@@ -32,7 +40,7 @@ else
     args+=(-DCHVR_JSON_C=json-c -DCMAKE_EXE_LINKER_FLAGS=-Wl,--gc-sections)
 fi
 cmake="$input/tools/bin/cmake"
-"$cmake" -S "$work/picoquic" -B "$work/build" "${args[@]}" -DCHVR_ROOT="$module" \
+"$cmake" -S "$work/picoquic" -B "$work/build" "${args[@]}" -DCHVR_ROOT="$module" -DCHVR_VERSION="$version" \
     -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_FLAGS_RELEASE=$flags" -DCMAKE_SKIP_RPATH=ON \
     -DBUILD_TESTING=OFF -DBUILD_DEMO=OFF -DBUILD_LOGREADER=OFF -DBUILD_PQBENCH=OFF -DBUILD_PICO_SIM=OFF \
     -DBUILD_HTTP=ON -DPICOQUIC_FETCH_PTLS=ON "-DFETCHCONTENT_SOURCE_DIR_PICOTLS=$work/picotls" \
