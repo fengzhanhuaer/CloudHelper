@@ -1,8 +1,12 @@
 package core
 
 import (
+	"bufio"
+	"compress/gzip"
+	"context"
 	"encoding/gob"
 	"fmt"
+	"io"
 	"math"
 	"net"
 	"os"
@@ -15,10 +19,14 @@ import (
 )
 
 const (
-	maxProbeNetworkMonitorTasks        = 200
-	maxProbeNetworkMonitorResults      = 50000
-	defaultProbeNetworkMonitorCycleSec = 600
-	probeNetworkMonitorHistoryVersion  = 1
+	maxProbeNetworkMonitorTasks         = 200
+	maxProbeNetworkMonitorResults       = 50000
+	defaultProbeNetworkMonitorCycleSec  = 600
+	probeNetworkMonitorHistoryVersion   = 1
+	probeNetworkMonitorRetentionDays    = 180
+	probeNetworkMonitorRetentionJobKey  = "probe.network_monitor.retention.daily"
+	probeNetworkMonitorRetentionHour    = 3
+	probeNetworkMonitorRetentionTimeout = 5 * time.Minute
 )
 
 var probeNetworkMonitorResultStore = struct {
@@ -419,32 +427,99 @@ func loadProbeNetworkMonitorResultsAllFromDiskLocked() ([]probeNetworkMonitorRes
 }
 
 func listProbeNetworkMonitorResultNodeIDsLocked() ([]string, error) {
-	entries, err := os.ReadDir(probeNetworkMonitorResultStore.dir)
-	if os.IsNotExist(err) {
-		return []string{}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
 	seen := make(map[string]bool)
 	out := make([]string, 0)
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
+	scanDir := func(dir string) error {
+		entries, err := os.ReadDir(dir)
+		if os.IsNotExist(err) {
+			return nil
 		}
-		name := entry.Name()
-		if !strings.HasPrefix(name, "node_") || !strings.HasSuffix(name, ".gob") {
-			continue
+		if err != nil {
+			return err
 		}
-		nodeID := normalizeProbeNodeID(strings.TrimSuffix(strings.TrimPrefix(name, "node_"), ".gob"))
-		if nodeID == "" || seen[nodeID] {
-			continue
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			name := entry.Name()
+			if !strings.HasPrefix(name, "node_") || !strings.HasSuffix(name, ".gob") {
+				continue
+			}
+			nodeID := normalizeProbeNodeID(strings.TrimSuffix(strings.TrimPrefix(name, "node_"), ".gob"))
+			if nodeID == "" || seen[nodeID] {
+				continue
+			}
+			seen[nodeID] = true
+			out = append(out, nodeID)
 		}
-		seen[nodeID] = true
-		out = append(out, nodeID)
+		return nil
+	}
+	if err := scanDir(probeNetworkMonitorResultStore.dir); err != nil {
+		return nil, err
+	}
+	if err := scanDir(filepath.Join(probeNetworkMonitorResultStore.dir, "history")); err != nil {
+		return nil, err
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+func decodeMaybeGzipGob(r io.Reader, dst any) error {
+	br := bufio.NewReader(r)
+	magic, err := br.Peek(2)
+	if err == nil && len(magic) == 2 && magic[0] == 0x1f && magic[1] == 0x8b {
+		gz, gzErr := gzip.NewReader(br)
+		if gzErr != nil {
+			return gzErr
+		}
+		defer gz.Close()
+		return gob.NewDecoder(gz).Decode(dst)
+	}
+	return gob.NewDecoder(br).Decode(dst)
+}
+
+func isGzipFileOnDisk(path string) bool {
+	file, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	var magic [2]byte
+	n, err := io.ReadFull(file, magic[:])
+	return err == nil && n == 2 && magic[0] == 0x1f && magic[1] == 0x8b
+}
+
+func writeGzipGobAtomically(path string, v any) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	tmpPath := path + ".tmp"
+	file, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	gz, err := gzip.NewWriterLevel(file, gzip.DefaultCompression)
+	if err != nil {
+		_ = file.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	encodeErr := gob.NewEncoder(gz).Encode(v)
+	gzCloseErr := gz.Close()
+	fileCloseErr := file.Close()
+	if encodeErr != nil {
+		_ = os.Remove(tmpPath)
+		return encodeErr
+	}
+	if gzCloseErr != nil {
+		_ = os.Remove(tmpPath)
+		return gzCloseErr
+	}
+	if fileCloseErr != nil {
+		_ = os.Remove(tmpPath)
+		return fileCloseErr
+	}
+	return os.Rename(tmpPath, path)
 }
 
 func loadProbeNetworkMonitorResultsForNodeFromDiskLocked(nodeID string) ([]probeNetworkMonitorResultRecord, error) {
@@ -462,7 +537,7 @@ func loadProbeNetworkMonitorResultsForNodeFromDiskLocked(nodeID string) ([]probe
 	defer content.Close()
 
 	var items []probeNetworkMonitorResultRecord
-	if err := gob.NewDecoder(content).Decode(&items); err != nil {
+	if err := decodeMaybeGzipGob(content, &items); err != nil {
 		return nil, err
 	}
 	return normalizeProbeNetworkMonitorResultsForNode(items, nodeID), nil
@@ -473,29 +548,11 @@ func saveProbeNetworkMonitorResultsForNodeToDiskLocked(nodeID string, items []pr
 	if len(items) > maxProbeNetworkMonitorResults {
 		items = items[len(items)-maxProbeNetworkMonitorResults:]
 	}
-	if err := os.MkdirAll(probeNetworkMonitorResultStore.dir, 0o755); err != nil {
-		return err
-	}
 	path, err := probeNetworkMonitorResultPathForNode(nodeID)
 	if err != nil {
 		return err
 	}
-	tmpPath := path + ".tmp"
-	file, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
-	if err != nil {
-		return err
-	}
-	encodeErr := gob.NewEncoder(file).Encode(items)
-	closeErr := file.Close()
-	if encodeErr != nil {
-		_ = os.Remove(tmpPath)
-		return encodeErr
-	}
-	if closeErr != nil {
-		_ = os.Remove(tmpPath)
-		return closeErr
-	}
-	return os.Rename(tmpPath, path)
+	return writeGzipGobAtomically(path, items)
 }
 
 func probeNetworkMonitorResultPathForNode(nodeID string) (string, error) {
@@ -538,7 +595,7 @@ func loadProbeNetworkMonitorHistoryForNodeLocked(nodeID string) (probeNetworkMon
 	}
 	defer file.Close()
 	var history probeNetworkMonitorHistory
-	if err := gob.NewDecoder(file).Decode(&history); err != nil {
+	if err := decodeMaybeGzipGob(file, &history); err != nil {
 		return probeNetworkMonitorHistory{}, err
 	}
 	if history.Version != probeNetworkMonitorHistoryVersion {
@@ -555,29 +612,11 @@ func saveProbeNetworkMonitorHistoryForNodeLocked(nodeID string, history probeNet
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
 	history.Version = probeNetworkMonitorHistoryVersion
 	history.Hourly = normalizeProbeNetworkMonitorHistoryBuckets(history.Hourly)
 	history.Daily = normalizeProbeNetworkMonitorHistoryBuckets(history.Daily)
 	history.Latest = normalizeProbeNetworkMonitorResultsForNode(history.Latest, nodeID)
-	tmpPath := path + ".tmp"
-	file, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
-	if err != nil {
-		return err
-	}
-	encodeErr := gob.NewEncoder(file).Encode(history)
-	closeErr := file.Close()
-	if encodeErr != nil {
-		_ = os.Remove(tmpPath)
-		return encodeErr
-	}
-	if closeErr != nil {
-		_ = os.Remove(tmpPath)
-		return closeErr
-	}
-	return os.Rename(tmpPath, path)
+	return writeGzipGobAtomically(path, history)
 }
 
 func normalizeProbeNetworkMonitorHistoryBuckets(raw []probeNetworkMonitorHistoryBucket) []probeNetworkMonitorHistoryBucket {
@@ -637,7 +676,7 @@ func probeNetworkMonitorResultKey(item probeNetworkMonitorResultRecord) string {
 func compactProbeNetworkMonitorHistory(history *probeNetworkMonitorHistory, raw []probeNetworkMonitorResultRecord, now time.Time) {
 	minuteCutoff := now.Add(-24 * time.Hour).Truncate(time.Minute)
 	hourCutoff := now.Add(-30 * 24 * time.Hour).Truncate(time.Hour)
-	dayCutoff := now.Add(-180 * 24 * time.Hour).Truncate(24 * time.Hour)
+	dayCutoff := now.Add(-probeNetworkMonitorRetentionDays * 24 * time.Hour).Truncate(24 * time.Hour)
 	previousWatermark, hasWatermark := time.Time{}, false
 	if parsed, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(history.CompactedThrough)); err == nil {
 		previousWatermark, hasWatermark = parsed.UTC(), true
@@ -653,7 +692,7 @@ func compactProbeNetworkMonitorHistory(history *probeNetworkMonitorHistory, raw 
 	}
 	for _, record := range raw {
 		ts := probeNetworkMonitorHistoryTimestamp(record)
-		if ts.IsZero() || !ts.Before(minuteCutoff) || (hasWatermark && ts.Before(previousWatermark)) {
+		if ts.IsZero() || ts.Before(dayCutoff) || !ts.Before(minuteCutoff) || (hasWatermark && ts.Before(previousWatermark)) {
 			continue
 		}
 		bucketTime := ts.Truncate(time.Hour)
@@ -670,8 +709,10 @@ func compactProbeNetworkMonitorHistory(history *probeNetworkMonitorHistory, raw 
 		if err != nil || !bucketTime.Before(hourCutoff) {
 			continue
 		}
-		bucketTime = time.Date(bucketTime.Year(), bucketTime.Month(), bucketTime.Day(), 0, 0, 0, 0, time.UTC)
-		addProbeNetworkMonitorBucket(daily, bucket, bucketTime)
+		if !bucketTime.Before(dayCutoff) {
+			bucketDay := time.Date(bucketTime.Year(), bucketTime.Month(), bucketTime.Day(), 0, 0, 0, 0, time.UTC)
+			addProbeNetworkMonitorBucket(daily, bucket, bucketDay)
+		}
 		delete(hourly, key)
 	}
 	for key, bucket := range daily {
@@ -683,6 +724,22 @@ func compactProbeNetworkMonitorHistory(history *probeNetworkMonitorHistory, raw 
 	history.Hourly = normalizeProbeNetworkMonitorHistoryBuckets(valuesProbeNetworkMonitorBuckets(hourly))
 	history.Daily = normalizeProbeNetworkMonitorHistoryBuckets(valuesProbeNetworkMonitorBuckets(daily))
 	history.CompactedThrough = minuteCutoff.UTC().Format(time.RFC3339Nano)
+}
+
+func pruneExpiredProbeNetworkMonitorLatest(history *probeNetworkMonitorHistory, now time.Time) {
+	if history == nil || len(history.Latest) == 0 {
+		return
+	}
+	dayCutoff := now.Add(-probeNetworkMonitorRetentionDays * 24 * time.Hour).Truncate(24 * time.Hour)
+	kept := make([]probeNetworkMonitorResultRecord, 0, len(history.Latest))
+	for _, item := range history.Latest {
+		ts := probeNetworkMonitorHistoryTimestamp(item)
+		if !ts.IsZero() && ts.Before(dayCutoff) {
+			continue
+		}
+		kept = append(kept, item)
+	}
+	history.Latest = kept
 }
 
 func addProbeNetworkMonitorRecordToBucket(buckets map[string]probeNetworkMonitorHistoryBucket, record probeNetworkMonitorResultRecord, bucketTime time.Time) {
@@ -809,7 +866,118 @@ func probeNetworkMonitorHistoryNeedsCompaction(history probeNetworkMonitorHistor
 			return true
 		}
 	}
+	for _, item := range history.Latest {
+		if ts := probeNetworkMonitorHistoryTimestamp(item); !ts.IsZero() && ts.Before(dayCutoff) {
+			return true
+		}
+	}
 	return false
+}
+
+func initProbeNetworkMonitorRetentionEngine() {
+	// Run an initial sweep shortly after startup to compress legacy uncompressed gob
+	// files and prune any measurements older than 180 days, then run daily.
+	scheduleGlobalTask(probeNetworkMonitorRetentionJobKey, time.Now().Add(15*time.Second), probeNetworkMonitorRetentionTimeout, runProbeNetworkMonitorRetentionJob)
+	logControllerInfof("probe network monitor compression & 180-day retention engine started")
+}
+
+func scheduleNextProbeNetworkMonitorRetention() {
+	runAt := nextDailyRunAt(probeNetworkMonitorRetentionHour, time.Now())
+	scheduleGlobalTask(probeNetworkMonitorRetentionJobKey, runAt, probeNetworkMonitorRetentionTimeout, runProbeNetworkMonitorRetentionJob)
+}
+
+func runProbeNetworkMonitorRetentionJob(ctx context.Context) {
+	defer scheduleNextProbeNetworkMonitorRetention()
+	compacted, removed := compactAndPruneAllProbeNetworkMonitorData(time.Now().UTC())
+	if compacted > 0 || removed > 0 {
+		logControllerInfof("probe network monitor retention sweep completed: compacted_nodes=%d removed_empty_files=%d", compacted, removed)
+	}
+}
+
+func compactAndPruneAllProbeNetworkMonitorData(now time.Time) (int, int) {
+	if now.IsZero() {
+		now = time.Now().UTC()
+	} else {
+		now = now.UTC()
+	}
+
+	probeNetworkMonitorResultStore.mu.Lock()
+	defer probeNetworkMonitorResultStore.mu.Unlock()
+
+	nodeIDs, err := listProbeNetworkMonitorResultNodeIDsLocked()
+	if err != nil {
+		logControllerWarnf("failed to list network monitor nodes for retention sweep: %v", err)
+		return 0, 0
+	}
+
+	compactedNodes := 0
+	removedFiles := 0
+	for _, nodeID := range nodeIDs {
+		rawPath, err := probeNetworkMonitorResultPathForNode(nodeID)
+		if err != nil {
+			continue
+		}
+		historyPath, err := probeNetworkMonitorHistoryPathForNode(nodeID)
+		if err != nil {
+			continue
+		}
+		rawExists := fileExistsRegular(rawPath)
+		historyExists := fileExistsRegular(historyPath)
+
+		items, rawErr := loadProbeNetworkMonitorResultsForNodeFromDiskLocked(nodeID)
+		if rawErr != nil {
+			logControllerWarnf("retention sweep skipped raw results for node=%s: %v", nodeID, rawErr)
+			continue
+		}
+		history, historyErr := loadProbeNetworkMonitorHistoryForNodeLocked(nodeID)
+		if historyErr != nil {
+			logControllerWarnf("retention sweep skipped history for node=%s: %v", nodeID, historyErr)
+			continue
+		}
+
+		needsRawCompress := rawExists && !isGzipFileOnDisk(rawPath)
+		needsHistoryCompress := historyExists && !isGzipFileOnDisk(historyPath)
+		needsCompaction := probeNetworkMonitorHistoryNeedsCompaction(history, items, now)
+		if !needsCompaction && !needsRawCompress && !needsHistoryCompress {
+			continue
+		}
+
+		history.Latest = mergeProbeNetworkMonitorLatest(history.Latest, items, nil)
+		compactProbeNetworkMonitorHistory(&history, items, now)
+		pruneExpiredProbeNetworkMonitorLatest(&history, now)
+		retainedRaw := retainProbeNetworkMonitorRaw(items, now)
+
+		if len(retainedRaw) == 0 && len(history.Hourly) == 0 && len(history.Daily) == 0 && len(history.Latest) == 0 {
+			if rawExists && os.Remove(rawPath) == nil {
+				removedFiles++
+			}
+			if historyExists && os.Remove(historyPath) == nil {
+				removedFiles++
+			}
+			compactedNodes++
+			continue
+		}
+
+		if err := saveProbeNetworkMonitorHistoryForNodeLocked(nodeID, history); err != nil {
+			logControllerWarnf("retention sweep failed saving history for node=%s: %v", nodeID, err)
+			continue
+		}
+		if len(retainedRaw) == 0 {
+			if rawExists && os.Remove(rawPath) == nil {
+				removedFiles++
+			}
+		} else if err := saveProbeNetworkMonitorResultsForNodeToDiskLocked(nodeID, retainedRaw); err != nil {
+			logControllerWarnf("retention sweep failed saving raw results for node=%s: %v", nodeID, err)
+			continue
+		}
+		compactedNodes++
+	}
+	return compactedNodes, removedFiles
+}
+
+func fileExistsRegular(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
 }
 
 func parseNetworkMonitorTimestamp(raw string) time.Time {
@@ -838,6 +1006,9 @@ func probeNetworkMonitorTasksForNodeLocked(nodeID string) []probeNetworkMonitorT
 				break
 			}
 		}
+	}
+	if meshTasks := compileProbeMeshTasksForNodeLocked(cleanID); len(meshTasks) > 0 {
+		out = append(out, meshTasks...)
 	}
 	return out
 }

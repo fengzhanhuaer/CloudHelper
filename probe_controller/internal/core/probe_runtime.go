@@ -411,6 +411,7 @@ func updateProbeRuntimeReportWithPlatformAndBuffers(nodeID string, ipv4 []string
 		resolveAndApplyProbeIPLocations(nodeID, pendingResolveIPs)
 	}
 	notifyCloudflareRuntimeChanged(nodeID, previousIPv4, previousIPv6, nextIPv4, nextIPv6)
+	notifyProbeMeshRuntimeChanged(nodeID, previousIPv4, previousIPv6, nextIPv4, nextIPv6)
 }
 
 func normalizeProbeVirtualRouterBufferReport(input probeVirtualRouterBufferReport) probeVirtualRouterBufferReport {

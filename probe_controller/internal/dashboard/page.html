@@ -1305,6 +1305,196 @@
                 height: 235px;
             }
         }
+
+        /* Network Interconnection (Mesh) Matrix */
+        .mesh-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-lg);
+            padding: 14px 16px;
+            box-shadow: var(--shadow-card);
+        }
+        .mesh-head-meta {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            margin-bottom: 12px;
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+        .mesh-scroll {
+            width: 100%;
+            max-height: 74vh;
+            overflow: auto;
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-md);
+            background: rgba(7, 11, 18, 0.78);
+        }
+        .mesh-table {
+            width: max-content;
+            min-width: 100%;
+            border-collapse: separate;
+            border-spacing: 0;
+        }
+        .mesh-table th,
+        .mesh-table td {
+            border-right: 1px solid rgba(148, 163, 184, 0.1);
+            border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+            padding: 8px 9px;
+            vertical-align: middle;
+        }
+        .mesh-table thead th {
+            position: sticky;
+            top: 0;
+            z-index: 5;
+            background: #101928;
+            text-align: center;
+            min-width: 184px;
+            border-bottom: 1px solid var(--border-strong);
+        }
+        .mesh-table thead th.mesh-corner {
+            left: 0;
+            z-index: 7;
+            text-align: left;
+            min-width: 164px;
+            border-right: 1px solid var(--border-strong);
+            color: var(--text-secondary);
+            font-size: 11.5px;
+            font-weight: 600;
+        }
+        .mesh-table tbody th.mesh-row-hdr {
+            position: sticky;
+            left: 0;
+            z-index: 4;
+            background: #101928;
+            text-align: left;
+            min-width: 164px;
+            border-right: 1px solid var(--border-strong);
+        }
+        .mesh-table thead th.is-hover-axis,
+        .mesh-table tbody th.is-hover-axis {
+            background: #17243a;
+        }
+        .mesh-node-hdr {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12.5px;
+            font-weight: 650;
+            color: #fff;
+            white-space: nowrap;
+        }
+        .mesh-table thead .mesh-node-hdr {
+            justify-content: center;
+        }
+        .mesh-node-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            flex: 0 0 auto;
+            background: var(--text-muted);
+        }
+        .mesh-node-dot.online {
+            background: var(--success);
+            box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.22);
+        }
+        .mesh-node-loc {
+            margin-top: 2px;
+            font-size: 10.5px;
+            color: var(--text-muted);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 168px;
+        }
+        .mesh-table thead .mesh-node-loc {
+            margin-left: auto;
+            margin-right: auto;
+        }
+        .mesh-td {
+            min-width: 184px;
+            background: rgba(11, 18, 30, 0.65);
+            transition: background 0.12s ease;
+        }
+        .mesh-td.is-hover-cross {
+            background: rgba(88, 166, 255, 0.08);
+        }
+        .mesh-td.self {
+            background: repeating-linear-gradient(-45deg, rgba(148, 163, 184, 0.06), rgba(148, 163, 184, 0.06) 5px, transparent 5px, transparent 10px);
+            text-align: center;
+            color: var(--text-muted);
+            font-size: 12px;
+        }
+        .mesh-td.unconfigured {
+            text-align: center;
+            color: rgba(148, 163, 184, 0.28);
+            font-size: 13px;
+        }
+        .mesh-cell-stack {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        .mesh-fam-block {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .mesh-fam-block.stale {
+            opacity: 0.68;
+        }
+        .mesh-fam-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+        }
+        .mesh-fam-tag {
+            display: inline-flex;
+            align-items: center;
+            padding: 1px 5px;
+            border-radius: 4px;
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.02em;
+            border: 1px solid transparent;
+        }
+        .mesh-fam-tag.v4 {
+            color: #6ee7b7;
+            background: rgba(52, 211, 153, 0.12);
+            border-color: rgba(52, 211, 153, 0.35);
+        }
+        .mesh-fam-tag.v6 {
+            color: #93c5fd;
+            background: rgba(96, 165, 250, 0.14);
+            border-color: rgba(96, 165, 250, 0.35);
+        }
+        .mesh-fam-rt {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            white-space: nowrap;
+        }
+        .mesh-fam-lat {
+            font-size: 11.5px;
+            font-weight: 700;
+            color: var(--val-color, #e6edf3);
+        }
+        .mesh-strip {
+            display: grid;
+            gap: 2px;
+            width: 100%;
+            height: 15px;
+            align-items: stretch;
+        }
+        .mesh-strip.slots-24 {
+            grid-template-columns: repeat(24, minmax(0, 1fr));
+        }
+        .mesh-strip.slots-30 {
+            grid-template-columns: repeat(30, minmax(0, 1fr));
+        }
     </style>
 </head>
 <body>
@@ -1347,6 +1537,9 @@
                     </button>
                     <button class="tab-button" type="button" role="tab" aria-selected="false" data-tab="network-status">
                         网络延迟曲线 <span id="tab-network-badge" class="tab-badge mono">—</span>
+                    </button>
+                    <button class="tab-button" type="button" role="tab" aria-selected="false" data-tab="mesh-status">
+                        网络互联 <span id="tab-mesh-badge" class="tab-badge mono">—</span>
                     </button>
                 </div>
             </div>
@@ -1442,6 +1635,30 @@
                     <div class="empty-state">正在加载网络延迟曲线...</div>
                 </div>
             </section>
+
+            <!-- Network Interconnection (Mesh) Tab -->
+            <section id="mesh-status" class="tab-panel">
+                <div class="toolbar">
+                    <div class="toolbar-group">
+                        <div class="segmented" role="group" aria-label="网络互联统计周期">
+                            <button class="seg-btn mesh-period-btn active" type="button" data-mesh-period="24h">24小时</button>
+                            <button class="seg-btn mesh-period-btn" type="button" data-mesh-period="30d">30天</button>
+                            <button class="seg-btn mesh-period-btn" type="button" data-mesh-period="180d">180天</button>
+                        </div>
+                        <div class="segmented" role="group" aria-label="协议栈筛选">
+                            <button class="seg-btn mesh-family-btn active" type="button" data-mesh-family="all">全部</button>
+                            <button class="seg-btn mesh-family-btn" type="button" data-mesh-family="ipv4">IPv4</button>
+                            <button class="seg-btn mesh-family-btn" type="button" data-mesh-family="ipv6">IPv6</button>
+                        </div>
+                    </div>
+                    <div class="toolbar-group">
+                        <span id="mesh-meta-pill" class="mono" style="font-size:12px;color:var(--text-secondary)">周期 15 分钟 · 10 包/轮</span>
+                    </div>
+                </div>
+                <div id="mesh-container">
+                    <div class="empty-state">正在加载网络互联数据...</div>
+                </div>
+            </section>
         </div>
     </div>
     <div id="hour-block-tooltip" class="hour-tooltip" role="tooltip"></div>
@@ -1454,6 +1671,7 @@
             manualRefresh: document.getElementById('manual-refresh'),
             tabProbeBadge: document.getElementById('tab-probe-badge'),
             tabNetworkBadge: document.getElementById('tab-network-badge'),
+            tabMeshBadge: document.getElementById('tab-mesh-badge'),
             uptime: document.getElementById('uptime'),
             startedAt: document.getElementById('started-at'),
             kpiOnline: document.getElementById('kpi-online'),
@@ -1478,6 +1696,8 @@
             networkGrid: document.getElementById('network-grid'),
             toggleSmooth: document.getElementById('toggle-smooth'),
             toggleSpikeClamp: document.getElementById('toggle-spike-clamp'),
+            meshContainer: document.getElementById('mesh-container'),
+            meshMetaPill: document.getElementById('mesh-meta-pill'),
             hourTooltip: document.getElementById('hour-block-tooltip')
         };
 
@@ -1512,7 +1732,13 @@
             lastError: false,
             probeReqSeq: 0,
             networkReqSeq: 0,
-            networkAbort: null
+            networkAbort: null,
+            meshPeriod: '24h',
+            meshFamily: 'all',
+            meshLoaded: false,
+            meshData: null,
+            meshReqSeq: 0,
+            meshAbort: null
         };
 
         function readLocalPref(key, fallback) {
@@ -3020,7 +3246,342 @@
                 } else {
                     renderNetworkView();
                 }
+            } else if (tab === 'mesh-status') {
+                if (!state.meshLoaded) {
+                    fetchMesh(true);
+                } else {
+                    renderMeshView();
+                }
             }
+        }
+
+        function formatDayDate(tsMS) {
+            const d = new Date(tsMS);
+            const y = d.getUTCFullYear();
+            const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+            const day = String(d.getUTCDate()).padStart(2, '0');
+            return y + '-' + m + '-' + day;
+        }
+
+        function formatDayRangeLabel(startMS, spanDays) {
+            const s = new Date(startMS);
+            const e = new Date(startMS + (spanDays - 1) * 86400000);
+            const fmt = (d) => String(d.getUTCMonth() + 1).padStart(2, '0') + '/' + String(d.getUTCDate()).padStart(2, '0');
+            return spanDays <= 1 ? formatDayDate(startMS) : (fmt(s) + '–' + fmt(e) + ' (' + spanDays + '天)');
+        }
+
+        function buildMeshSlots(series, period) {
+            const points = Array.isArray(series && series.points) ? series.points : [];
+            const dayMS = 86400000;
+            const hourMS = 3600000;
+            const now = Date.now();
+
+            if (period === '24h') {
+                const nowHourMS = Math.floor(now / hourMS) * hourMS;
+                const byHour = new Map();
+                points.forEach((p) => {
+                    if (!p) return;
+                    const ts = Date.parse(p.timestamp);
+                    if (!Number.isFinite(ts)) return;
+                    const h = Math.floor(ts / hourMS) * hourMS;
+                    byHour.set(h, {
+                        latency: networkMetricValue(p.latency_avg_ms),
+                        loss: networkMetricValue(p.loss_percent, 100),
+                        ok: Boolean(p.ok)
+                    });
+                });
+                const slots = [];
+                const validLatencies = [];
+                for (let offset = 23; offset >= 0; offset -= 1) {
+                    const slotTs = nowHourMS - offset * hourMS;
+                    let bucket = byHour.get(slotTs) || null;
+                    if (!bucket && offset === 0 && series && series.available && !series.stale) {
+                        const rtTs = Date.parse(series.timestamp);
+                        if (!Number.isFinite(rtTs) || Math.floor(rtTs / hourMS) * hourMS === slotTs) {
+                            bucket = {
+                                latency: networkMetricValue(series.latency_avg_ms),
+                                loss: networkMetricValue(series.loss_percent, 100)
+                            };
+                        }
+                    }
+                    if (bucket && bucket.latency != null) validLatencies.push(bucket.latency);
+                    slots.push({ label: formatHourRange(slotTs), bucket });
+                }
+                return { slots, validLatencies, slotCount: 24, rangeHint: '24h前 → 现在 (每格 1 小时)' };
+            }
+
+            const nowUTC = new Date(now);
+            const todayUTCMS = Date.UTC(nowUTC.getUTCFullYear(), nowUTC.getUTCMonth(), nowUTC.getUTCDate());
+            const byDay = new Map();
+            points.forEach((p) => {
+                if (!p) return;
+                const ts = Date.parse(p.timestamp);
+                if (!Number.isFinite(ts)) return;
+                const d = new Date(ts);
+                const dayKey = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+                byDay.set(dayKey, {
+                    latency: networkMetricValue(p.latency_avg_ms),
+                    loss: networkMetricValue(p.loss_percent, 100),
+                    ok: Boolean(p.ok)
+                });
+            });
+            if (series && series.available && !series.stale && !byDay.has(todayUTCMS)) {
+                const rtTs = Date.parse(series.timestamp);
+                if (Number.isFinite(rtTs)) {
+                    const rd = new Date(rtTs);
+                    const rtDay = Date.UTC(rd.getUTCFullYear(), rd.getUTCMonth(), rd.getUTCDate());
+                    if (rtDay === todayUTCMS) {
+                        byDay.set(todayUTCMS, {
+                            latency: networkMetricValue(series.latency_avg_ms),
+                            loss: networkMetricValue(series.loss_percent, 100)
+                        });
+                    }
+                }
+            }
+
+            const spanDays = period === '180d' ? 6 : 1;
+            const totalSlots = 30;
+            const startDayMS = todayUTCMS - (totalSlots * spanDays - 1) * dayMS;
+            const slots = [];
+            const validLatencies = [];
+            for (let i = 0; i < totalSlots; i += 1) {
+                const blockStartMS = startDayMS + i * spanDays * dayMS;
+                let latSum = 0;
+                let latCnt = 0;
+                let lossSum = 0;
+                let lossCnt = 0;
+                for (let d = 0; d < spanDays; d += 1) {
+                    const rec = byDay.get(blockStartMS + d * dayMS);
+                    if (!rec) continue;
+                    if (rec.latency != null) {
+                        latSum += rec.latency;
+                        latCnt += 1;
+                    }
+                    if (rec.loss != null) {
+                        lossSum += rec.loss;
+                        lossCnt += 1;
+                    }
+                }
+                const bucket = (latCnt > 0 || lossCnt > 0)
+                    ? {
+                        latency: latCnt > 0 ? (latSum / latCnt) : null,
+                        loss: lossCnt > 0 ? (lossSum / lossCnt) : null
+                    }
+                    : null;
+                if (bucket && bucket.latency != null) validLatencies.push(bucket.latency);
+                slots.push({ label: formatDayRangeLabel(blockStartMS, spanDays), bucket });
+            }
+            return {
+                slots,
+                validLatencies,
+                slotCount: 30,
+                rangeHint: period === '180d' ? '180天前 → 今天 (每格 6 天)' : '30天前 → 今天 (每格 1 天)'
+            };
+        }
+
+        function renderMeshFamilyBlock(srcNode, dstNode, family, series, period) {
+            const stale = !srcNode.online || Boolean(series.stale);
+            const h = networkHealthStatus(series.latency_avg_ms, series.loss_percent, stale, series.available);
+            const latText = formatLatencyDisplay(series.latency_avg_ms, series.loss_percent, series.available);
+            const loss = networkMetricValue(series.loss_percent, 100);
+            let lossHTML = '<span class="loss-badge muted mono">—</span>';
+            if (series.available && loss != null) {
+                if (loss === 0) lossHTML = '<span class="loss-badge ok mono">0%</span>';
+                else if (loss < 15) lossHTML = '<span class="loss-badge warn mono">' + loss.toFixed(1) + '%</span>';
+                else lossHTML = '<span class="loss-badge bad mono">' + (loss >= 100 ? '100%' : loss.toFixed(1) + '%') + '</span>';
+            }
+
+            const built = buildMeshSlots(series, period);
+            const combinedLocations = [].concat(formatLocations(srcNode.locations), formatLocations(dstNode.locations));
+            const baseInfo = computeTaskLatencyBaseline(combinedLocations, built.validLatencies, series.latency_avg_ms);
+            const baseSource = built.validLatencies.length >= 3
+                ? (period === '24h' ? '24h基线' : (period === '30d' ? '30天基线' : '180天基线'))
+                : baseInfo.source;
+            const famLabel = family === 'ipv6' ? 'IPv6' : 'IPv4';
+            const famShort = family === 'ipv6' ? 'v6' : 'v4';
+            const srcLabel = displayNodeName(srcNode, 0);
+            const dstLabel = displayNodeName(dstNode, 0);
+
+            const cellsHTML = built.slots.map(({ label, bucket }) => {
+                const cls = classifyHourlyBlock(bucket, baseInfo.baselineMS);
+                let tipText = srcLabel + ' → ' + dstLabel + ' [' + famLabel + '] · ' + label + '\n状态: ' + cls.label;
+                if (bucket && (bucket.latency != null || bucket.loss != null)) {
+                    const bLat = formatLatencyDisplay(bucket.latency, bucket.loss, true);
+                    const bLoss = bucket.loss == null ? '—' : (bucket.loss.toFixed(1) + '%');
+                    const deltaStr = cls.deltaPct != null
+                        ? (' (' + (cls.deltaPct >= 0 ? '+' : '') + cls.deltaPct.toFixed(0) + '%)')
+                        : '';
+                    tipText += '\n延迟: ' + bLat + deltaStr + ' · 丢包: ' + bLoss
+                        + '\n参考: ' + baseInfo.baselineMS.toFixed(0) + ' ms (' + baseSource + ')';
+                }
+                return '<span class="hour24-cell" style="background:' + cls.color + '" data-h-tip="' + escapeHTML(tipText) + '"></span>';
+            }).join('');
+
+            const freshTitle = series.available
+                ? ('最近探测: ' + formatDateTime(series.timestamp) + (stale ? ' (已过期/离线)' : ''))
+                : '等待探针上报';
+            return '<div class="mesh-fam-block' + (stale ? ' stale' : '') + '" style="--val-color:' + h.valueColor + '">'
+                + '<div class="mesh-fam-top" title="' + escapeHTML(freshTitle) + '">'
+                + '<span class="mesh-fam-tag ' + famShort + ' mono">' + famShort + '</span>'
+                + '<span class="mesh-fam-rt"><span class="mesh-fam-lat mono">' + escapeHTML(latText) + '</span>' + lossHTML + '</span>'
+                + '</div>'
+                + '<div class="mesh-strip slots-' + built.slotCount + '">' + cellsHTML + '</div>'
+                + '</div>';
+        }
+
+        function renderMeshView() {
+            const payload = state.meshData;
+            if (!payload) {
+                els.meshContainer.innerHTML = '<div class="empty-state">正在加载网络互联数据...</div>';
+                return;
+            }
+            const allNodes = Array.isArray(payload.nodes) ? payload.nodes : [];
+            const rawSources = Array.isArray(payload.source_nodes) && payload.source_nodes.length ? payload.source_nodes : allNodes;
+            const rawTargets = Array.isArray(payload.target_nodes) && payload.target_nodes.length ? payload.target_nodes : allNodes;
+            const cells = Array.isArray(payload.cells) ? payload.cells : [];
+            const cycleMin = Math.max(1, Math.round((Number(payload.cycle_sec) || 900) / 60));
+            const count = Number(payload.count) || 10;
+            const famFilter = state.meshFamily || 'all';
+            let linkCount = 0;
+            const cellMap = new Map();
+            const activeSourceNos = new Set();
+            const activeTargetNos = new Set();
+            cells.forEach((c) => {
+                if (!c) return;
+                const hasV4 = Boolean(c.ipv4 && c.ipv4.enabled);
+                const hasV6 = Boolean(c.ipv6 && c.ipv6.enabled);
+                if (hasV4) linkCount += 1;
+                if (hasV6) linkCount += 1;
+                cellMap.set(String(c.source_node_no) + '->' + String(c.target_node_no), c);
+                const visibleByFilter = (famFilter === 'all' && (hasV4 || hasV6))
+                    || (famFilter === 'ipv4' && hasV4)
+                    || (famFilter === 'ipv6' && hasV6);
+                if (visibleByFilter) {
+                    activeSourceNos.add(c.source_node_no);
+                    activeTargetNos.add(c.target_node_no);
+                }
+            });
+            els.tabMeshBadge.textContent = String(linkCount);
+            els.meshMetaPill.textContent = '周期 ' + cycleMin + ' 分钟 · ' + count + ' 包 ICMP · 启用 ' + linkCount + ' 项';
+
+            if (!allNodes.length || !cells.length || linkCount === 0) {
+                els.meshContainer.innerHTML = '<div class="empty-state">暂未配置节点互联探测</div>';
+                return;
+            }
+
+            const rowNodes = rawSources.filter((n) => activeSourceNos.has(n.node_no));
+            const colNodes = rawTargets.filter((n) => activeTargetNos.has(n.node_no));
+            if (!rowNodes.length || !colNodes.length) {
+                const famText = famFilter === 'ipv6' ? 'IPv6' : (famFilter === 'ipv4' ? 'IPv4' : '');
+                els.meshContainer.innerHTML = '<div class="empty-state">当前没有已启用的 ' + escapeHTML(famText) + ' 互联探测</div>';
+                return;
+            }
+
+            const period = payload.period || state.meshPeriod || '24h';
+            const rangeHint = period === '24h'
+                ? '24h前 → 现在 (每格 1 小时)'
+                : (period === '30d' ? '30天前 → 今天 (每格 1 天)' : '180天前 → 今天 (每格 6 天)');
+
+            const theadCols = colNodes.map((dst, idx) => {
+                const name = displayNodeName(dst, idx);
+                const loc = formatLocations(dst.locations).join(' / ');
+                return '<th data-mesh-col="' + dst.node_no + '">'
+                    + '<div class="mesh-node-hdr" title="' + escapeHTML(name) + '">'
+                    + '<span class="mesh-node-dot' + (dst.online ? ' online' : '') + '"></span>'
+                    + '<span>' + escapeHTML(name) + '</span>'
+                    + '</div>'
+                    + (loc ? '<div class="mesh-node-loc" title="' + escapeHTML(loc) + '">' + escapeHTML(loc) + '</div>' : '')
+                    + '</th>';
+            }).join('');
+
+            const tbodyRows = rowNodes.map((src, sIdx) => {
+                const srcName = displayNodeName(src, sIdx);
+                const srcLoc = formatLocations(src.locations).join(' / ');
+                const tds = colNodes.map((dst) => {
+                    if (src.node_no === dst.node_no) {
+                        return '<td class="mesh-td self" data-mesh-row="' + src.node_no + '" data-mesh-col="' + dst.node_no + '">—</td>';
+                    }
+                    const cell = cellMap.get(String(src.node_no) + '->' + String(dst.node_no));
+                    const blocks = [];
+                    if (cell && cell.ipv4 && cell.ipv4.enabled && (famFilter === 'all' || famFilter === 'ipv4')) {
+                        blocks.push(renderMeshFamilyBlock(src, dst, 'ipv4', cell.ipv4, period));
+                    }
+                    if (cell && cell.ipv6 && cell.ipv6.enabled && (famFilter === 'all' || famFilter === 'ipv6')) {
+                        blocks.push(renderMeshFamilyBlock(src, dst, 'ipv6', cell.ipv6, period));
+                    }
+                    if (!blocks.length) {
+                        return '<td class="mesh-td unconfigured" data-mesh-row="' + src.node_no + '" data-mesh-col="' + dst.node_no + '">·</td>';
+                    }
+                    return '<td class="mesh-td" data-mesh-row="' + src.node_no + '" data-mesh-col="' + dst.node_no + '"><div class="mesh-cell-stack">' + blocks.join('') + '</div></td>';
+                }).join('');
+                return '<tr>'
+                    + '<th class="mesh-row-hdr" data-mesh-row="' + src.node_no + '">'
+                    + '<div class="mesh-node-hdr" title="' + escapeHTML(srcName) + '">'
+                    + '<span class="mesh-node-dot' + (src.online ? ' online' : '') + '"></span>'
+                    + '<span>' + escapeHTML(srcName) + '</span>'
+                    + '</div>'
+                    + (srcLoc ? '<div class="mesh-node-loc" title="' + escapeHTML(srcLoc) + '">' + escapeHTML(srcLoc) + '</div>' : '')
+                    + '</th>'
+                    + tds
+                    + '</tr>';
+            }).join('');
+
+            els.meshContainer.innerHTML = '<div class="mesh-card">'
+                + '<div class="mesh-head-meta">'
+                + '<span class="mono">' + escapeHTML(rangeHint) + '</span>'
+                + '<span class="hour24-legend-items">'
+                + '<span class="hour24-legend-item"><span class="hour24-dot" style="background:#34d399"></span>正常</span>'
+                + '<span class="hour24-legend-item"><span class="hour24-dot" style="background:#facc15"></span>波动</span>'
+                + '<span class="hour24-legend-item"><span class="hour24-dot" style="background:#fb923c"></span>延迟升/丢包</span>'
+                + '<span class="hour24-legend-item"><span class="hour24-dot" style="background:#f87171"></span>高丢包/超时</span>'
+                + '<span class="hour24-legend-item"><span class="hour24-dot" style="background:rgba(148,163,184,0.22)"></span>无数据</span>'
+                + '</span>'
+                + '</div>'
+                + '<div class="mesh-scroll">'
+                + '<table class="mesh-table">'
+                + '<thead><tr><th class="mesh-corner">源节点 ↓ \\ 目标节点 →</th>' + theadCols + '</tr></thead>'
+                + '<tbody>' + tbodyRows + '</tbody>'
+                + '</table>'
+                + '</div>'
+                + '</div>';
+        }
+
+        async function fetchMesh(showSpinner) {
+            const requestedPeriod = state.meshPeriod;
+            const reqID = ++state.meshReqSeq;
+            if (state.meshAbort) {
+                try { state.meshAbort.abort(); } catch (_) {}
+            }
+            const controller = new AbortController();
+            state.meshAbort = controller;
+            if (showSpinner) els.manualRefresh.classList.add('loading');
+
+            try {
+                const res = await fetch('/dashboard/mesh?period=' + encodeURIComponent(requestedPeriod), { signal: controller.signal });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const data = await res.json();
+                if (reqID !== state.meshReqSeq || requestedPeriod !== state.meshPeriod) return;
+                state.meshData = data;
+                state.meshLoaded = true;
+                state.lastSyncAt = new Date();
+                state.lastError = false;
+                if (state.activeTab === 'mesh-status') {
+                    renderMeshView();
+                } else {
+                    let cnt = 0;
+                    (Array.isArray(data.cells) ? data.cells : []).forEach((c) => {
+                        if (c && c.ipv4 && c.ipv4.enabled) cnt += 1;
+                        if (c && c.ipv6 && c.ipv6.enabled) cnt += 1;
+                    });
+                    els.tabMeshBadge.textContent = String(cnt);
+                }
+            } catch (err) {
+                if (err && err.name === 'AbortError') return;
+                if (reqID === state.meshReqSeq) state.lastError = true;
+            } finally {
+                if (reqID === state.meshReqSeq && showSpinner) els.manualRefresh.classList.remove('loading');
+            }
+            updateLiveIndicator();
         }
 
         function jumpToNodeChart(nodeKey) {
@@ -3274,6 +3835,69 @@
                 hideHourTooltip();
             }
         }, { passive: true });
+
+        document.querySelectorAll('.mesh-period-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const nextPeriod = btn.getAttribute('data-mesh-period') || '24h';
+                if (nextPeriod === state.meshPeriod) return;
+                state.meshPeriod = nextPeriod;
+                document.querySelectorAll('.mesh-period-btn').forEach((b) => b.classList.toggle('active', b === btn));
+                fetchMesh(true);
+            });
+        });
+
+        document.querySelectorAll('.mesh-family-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const nextFamily = btn.getAttribute('data-mesh-family') || 'all';
+                if (nextFamily === state.meshFamily) return;
+                state.meshFamily = nextFamily;
+                document.querySelectorAll('.mesh-family-btn').forEach((b) => b.classList.toggle('active', b === btn));
+                renderMeshView();
+            });
+        });
+
+        function clearMeshHoverHighlight() {
+            els.meshContainer.querySelectorAll('.is-hover-axis, .is-hover-cross').forEach((el) => {
+                el.classList.remove('is-hover-axis', 'is-hover-cross');
+            });
+        }
+
+        els.meshContainer.addEventListener('mouseover', (e) => {
+            const td = e.target.closest('.mesh-td');
+            clearMeshHoverHighlight();
+            if (td) {
+                const rowNo = td.getAttribute('data-mesh-row');
+                const colNo = td.getAttribute('data-mesh-col');
+                if (rowNo) {
+                    const rh = els.meshContainer.querySelector('th.mesh-row-hdr[data-mesh-row="' + CSS.escape(rowNo) + '"]');
+                    if (rh) rh.classList.add('is-hover-axis');
+                }
+                if (colNo) {
+                    const ch = els.meshContainer.querySelector('thead th[data-mesh-col="' + CSS.escape(colNo) + '"]');
+                    if (ch) ch.classList.add('is-hover-axis');
+                }
+                td.classList.add('is-hover-cross');
+            }
+            const cell = e.target.closest('.hour24-cell');
+            if (cell) showHourTooltip(cell, e.clientX, e.clientY);
+        });
+        els.meshContainer.addEventListener('mousemove', (e) => {
+            const cell = e.target.closest('.hour24-cell');
+            if (cell) showHourTooltip(cell, e.clientX, e.clientY);
+            else hideHourTooltip();
+        });
+        els.meshContainer.addEventListener('mouseleave', () => {
+            clearMeshHoverHighlight();
+            hideHourTooltip();
+        });
+        els.meshContainer.addEventListener('touchstart', (e) => {
+            const cell = e.target.closest('.hour24-cell');
+            if (cell && e.touches && e.touches[0]) {
+                showHourTooltip(cell, e.touches[0].clientX, e.touches[0].clientY);
+            } else {
+                hideHourTooltip();
+            }
+        }, { passive: true });
         document.addEventListener('scroll', hideHourTooltip, true);
 
         els.toggleAutoRefresh.addEventListener('click', () => {
@@ -3286,6 +3910,8 @@
                 if (state.activeTab === 'probe-status') {
                     fetchProbes();
                     fetchNetworkHourly24();
+                } else if (state.activeTab === 'mesh-status') {
+                    fetchMesh(false);
                 } else {
                     fetchNetwork(false);
                 }
@@ -3298,6 +3924,8 @@
                 await fetchStatus();
                 if (state.activeTab === 'probe-status') {
                     await Promise.all([fetchProbes(), fetchNetworkHourly24()]);
+                } else if (state.activeTab === 'mesh-status') {
+                    await fetchMesh(false);
                 } else {
                     await fetchNetwork(false);
                 }
@@ -3322,6 +3950,8 @@
                 if (state.activeTab === 'probe-status') {
                     fetchProbes();
                     fetchNetworkHourly24();
+                } else if (state.activeTab === 'mesh-status' && state.meshLoaded) {
+                    fetchMesh(false);
                 } else if (state.networkLoaded) {
                     fetchNetwork(false);
                 }
@@ -3332,6 +3962,7 @@
         fetchStatus();
         fetchProbes();
         fetchNetworkHourly24();
+        fetchMesh(false);
 
         setInterval(() => {
             if (document.hidden || !state.autoRefresh) return;
@@ -3352,6 +3983,11 @@
             if (document.hidden || !state.autoRefresh || state.activeTab !== 'network-status' || !state.networkLoaded) return;
             fetchNetwork(false);
         }, 30000);
+
+        setInterval(() => {
+            if (document.hidden || !state.autoRefresh || state.activeTab !== 'mesh-status' || !state.meshLoaded) return;
+            fetchMesh(false);
+        }, 60000);
     </script>
 </body>
 </html>

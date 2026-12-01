@@ -61,10 +61,32 @@ type probeNetworkMonitorResultPayload struct {
 // statistics is the command duration, not an echo reply's round-trip time.
 var probeNetworkMonitorRTTPattern = regexp.MustCompile(`(?i)(?:time|时间|平均|avg)\s*[=<>：:]\s*([0-9]+(?:[.,][0-9]+)?)\s*ms`)
 
+type probeNetworkMonitorRunnerEntry struct {
+	cancel context.CancelFunc
+	sig    string
+	stream net.Conn
+}
+
 var probeNetworkMonitorTaskState = struct {
 	mu      sync.Mutex
-	runners map[string]context.CancelFunc
-}{runners: make(map[string]context.CancelFunc)}
+	runners map[string]probeNetworkMonitorRunnerEntry
+}{runners: make(map[string]probeNetworkMonitorRunnerEntry)}
+
+func probeNetworkMonitorTaskSignature(task probeNetworkMonitorTaskPayload) string {
+	return fmt.Sprintf("%s|%d|%d|%d|%t", strings.Join(task.Targets, ","), task.Count, task.TimeoutMS, task.CycleSec, task.Enabled)
+}
+
+func probeNetworkMonitorInitialStagger(taskID string) time.Duration {
+	if !strings.HasPrefix(strings.TrimSpace(taskID), "mesh:") {
+		return 0
+	}
+	var hash uint32 = 2166136261
+	for i := 0; i < len(taskID); i++ {
+		hash ^= uint32(taskID[i])
+		hash *= 16777619
+	}
+	return time.Duration(hash%4000) * time.Millisecond
+}
 
 func applyProbeNetworkMonitorTasks(cmd probeControlMessage, identity nodeIdentity, stream net.Conn, encoder *json.Encoder, writeMu *sync.Mutex) {
 	active := make(map[string]bool)
@@ -74,11 +96,11 @@ func applyProbeNetworkMonitorTasks(cmd probeControlMessage, identity nodeIdentit
 	}
 
 	probeNetworkMonitorTaskState.mu.Lock()
-	for id, cancel := range probeNetworkMonitorTaskState.runners {
+	for id, entry := range probeNetworkMonitorTaskState.runners {
 		if active[id] {
 			continue
 		}
-		cancel()
+		entry.cancel()
 		delete(probeNetworkMonitorTaskState.runners, id)
 	}
 	probeNetworkMonitorTaskState.mu.Unlock()
@@ -88,16 +110,34 @@ func startProbeNetworkMonitorTask(task probeNetworkMonitorTaskPayload, identity 
 	if strings.TrimSpace(task.ID) == "" || !task.Enabled {
 		return
 	}
+	sig := probeNetworkMonitorTaskSignature(task)
 	probeNetworkMonitorTaskState.mu.Lock()
-	if cancel, ok := probeNetworkMonitorTaskState.runners[task.ID]; ok {
-		cancel()
+	if existing, ok := probeNetworkMonitorTaskState.runners[task.ID]; ok {
+		if existing.sig == sig && existing.stream == stream {
+			probeNetworkMonitorTaskState.mu.Unlock()
+			return
+		}
+		existing.cancel()
 		delete(probeNetworkMonitorTaskState.runners, task.ID)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	probeNetworkMonitorTaskState.runners[task.ID] = cancel
+	probeNetworkMonitorTaskState.runners[task.ID] = probeNetworkMonitorRunnerEntry{
+		cancel: cancel,
+		sig:    sig,
+		stream: stream,
+	}
 	probeNetworkMonitorTaskState.mu.Unlock()
 
 	go func() {
+		if stagger := probeNetworkMonitorInitialStagger(task.ID); stagger > 0 {
+			timer := time.NewTimer(stagger)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+		}
 		if !runProbeNetworkMonitorTaskOnce(ctx, task, identity, stream, encoder, writeMu) {
 			return
 		}

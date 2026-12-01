@@ -24,6 +24,7 @@ type probeConfigData struct {
 	ProbeShellShortcuts    []probeShellShortcutRecord             `json:"probe_shell_shortcuts"`
 	DeletedProbeNodeNos    []int                                  `json:"deleted_probe_node_nos,omitempty"`
 	NetworkMonitorTasks    []probeNetworkMonitorTaskRecord        `json:"network_monitor_tasks,omitempty"`
+	NetworkMesh            probeNetworkMeshConfig                 `json:"network_mesh,omitempty"`
 }
 
 var ProbeStore *probeConfigStore
@@ -39,6 +40,7 @@ func initProbeStore() {
 			ProbeShellShortcuts:    []probeShellShortcutRecord{},
 			DeletedProbeNodeNos:    []int{},
 			NetworkMonitorTasks:    []probeNetworkMonitorTaskRecord{},
+			NetworkMesh:            normalizeProbeNetworkMeshConfig(probeNetworkMeshConfig{}),
 		},
 	}
 
@@ -66,6 +68,7 @@ func initProbeStore() {
 			ProbeStore.data.ProbeShellShortcuts = shortcuts
 			ProbeStore.data.DeletedProbeNodeNos = deletedNos
 			ProbeStore.data.NetworkMonitorTasks = normalizeProbeNetworkMonitorTasks(raw.NetworkMonitorTasks)
+			ProbeStore.data.NetworkMesh = normalizeProbeNetworkMeshConfig(raw.NetworkMesh)
 		}
 	} else if os.IsNotExist(err) {
 		nodes, deletedNodes, secrets, shortcuts, deletedNos := normalizeProbeConfig(loadLegacyProbeNodesFromMainStore(), nil, loadLegacyProbeSecretsFromMainStore(), nil, nil)
@@ -75,6 +78,7 @@ func initProbeStore() {
 		ProbeStore.data.ProbeShellShortcuts = shortcuts
 		ProbeStore.data.DeletedProbeNodeNos = deletedNos
 		ProbeStore.data.NetworkMonitorTasks = []probeNetworkMonitorTaskRecord{}
+		ProbeStore.data.NetworkMesh = normalizeProbeNetworkMeshConfig(probeNetworkMeshConfig{})
 		if saveErr := ProbeStore.Save(); saveErr != nil {
 			log.Fatalf("failed to initialize probe config file: %v", saveErr)
 		}

@@ -77,11 +77,46 @@
     .probe-check-item .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .compact-input { width:90px; }
     .result-summary { margin:8px 0; color:#8b949e; font-size:13px; }
+    .mesh-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+    .mesh-note { font-size:12px; color:#8b949e; padding:4px 10px; border-radius:999px; border:1px solid #30363d; background:#0d1117; }
+    .mesh-dirty { color:#f2cc60; font-weight:600; }
+    .mesh-matrix-wrap { max-width:100%; max-height:68vh; overflow:auto; border:1px solid #30363d; border-radius:10px; background:#0d1117; }
+    .mesh-matrix { width:max-content; min-width:100%; border-collapse:separate; border-spacing:0; margin-top:0; }
+    .mesh-matrix th, .mesh-matrix td { border-right:1px solid #21262d; border-bottom:1px solid #21262d; padding:7px 8px; vertical-align:middle; font-size:12px; }
+    .mesh-matrix thead th { position:sticky; top:0; z-index:4; background:#161b22; text-align:center; min-width:128px; }
+    .mesh-matrix thead th.mesh-corner { left:0; z-index:6; text-align:left; min-width:168px; border-right:1px solid #30363d; border-bottom:1px solid #30363d; }
+    .mesh-matrix tbody th.mesh-row-head { position:sticky; left:0; z-index:3; background:#161b22; text-align:left; min-width:168px; border-right:1px solid #30363d; }
+    .mesh-node-title { display:flex; align-items:center; gap:6px; font-weight:600; color:#e6edf3; white-space:nowrap; }
+    .mesh-dot { width:7px; height:7px; border-radius:50%; flex:0 0 auto; background:#6e7681; }
+    .mesh-dot.online { background:#3fb950; box-shadow:0 0 0 2px rgba(63,185,80,.22); }
+    .mesh-ip-badges { display:flex; align-items:center; justify-content:center; gap:4px; margin-top:4px; flex-wrap:wrap; }
+    .mesh-ip-tag { font-size:10.5px; padding:1px 5px; border-radius:4px; border:1px solid #30363d; color:#6e7681; background:#0d1117; font-family:Consolas,monospace; }
+    .mesh-ip-tag.ok-v4 { color:#7ee787; border-color:rgba(46,160,67,.55); background:rgba(46,160,67,.12); }
+    .mesh-ip-tag.ok-v6 { color:#79c0ff; border-color:rgba(56,139,253,.55); background:rgba(56,139,253,.12); }
+    .mesh-axis-ops { display:flex; align-items:center; gap:4px; margin-top:5px; }
+    .mesh-matrix thead .mesh-axis-ops { justify-content:center; }
+    .mesh-mini-btn { padding:1px 6px; font-size:10.5px; border-radius:4px; border:1px solid #30363d; background:#21262d; color:#8b949e; cursor:pointer; }
+    .mesh-mini-btn:hover { border-color:#58a6ff; color:#58a6ff; }
+    .mesh-cell { text-align:center; background:#0d1117; min-width:128px; }
+    .mesh-cell.self { background:repeating-linear-gradient(-45deg, rgba(48,54,61,.18), rgba(48,54,61,.18) 5px, transparent 5px, transparent 10px); color:#484f58; }
+    .mesh-cell.active-link { background:rgba(31,111,235,.07); }
+    .mesh-checks { display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+    .mesh-chk { display:inline-flex; align-items:center; gap:3px; padding:2px 6px; border-radius:6px; border:1px solid #30363d; background:#161b22; cursor:pointer; user-select:none; font-family:Consolas,monospace; font-size:11.5px; color:#c9d1d9; }
+    .mesh-chk input { margin:0; cursor:pointer; }
+    .mesh-chk.checked.v4 { border-color:rgba(46,160,67,.7); background:rgba(46,160,67,.16); color:#7ee787; }
+    .mesh-chk.checked.v6 { border-color:rgba(56,139,253,.7); background:rgba(56,139,253,.16); color:#79c0ff; }
+    .mesh-chk.no-ip { opacity:.58; border-style:dashed; }
+    .mesh-latest { display:flex; flex-direction:column; gap:2px; margin-top:5px; font-size:11px; font-family:Consolas,monospace; color:#8b949e; }
+    .mesh-latest-row { display:flex; align-items:center; justify-content:center; gap:4px; white-space:nowrap; }
+    .mesh-latest-row.ok { color:#7ee787; }
+    .mesh-latest-row.warn { color:#f2cc60; }
+    .mesh-latest-row.bad { color:#ff7b72; }
+    .mesh-latest-row.stale { opacity:.55; }
     @media (max-width:760px) {
       .wrap { width:100%; margin:0; padding:12px; }
       .topbar { align-items:flex-start; flex-direction:column; }
       .panel { padding:10px; }
-      #section-list, #section-status, #section-network { max-width:100%; overflow-x:auto; }
+      #section-list, #section-status, #section-network, #section-mesh { max-width:100%; overflow-x:auto; }
       .split, .form-grid { grid-template-columns:1fr; }
       .form-field.full { grid-column:auto; }
       .shell-terminal { min-height:280px; max-height:48vh; }
@@ -95,7 +130,7 @@
     <div class="topbar">
       <div>
         <h1>/mng/probe 探针管理</h1>
-        <p class="sub">子页签：探针列表（增删改升级）、探针状态、网络测试、探针日志、探针 Shell。</p>
+        <p class="sub">子页签：探针列表（增删改升级）、探针状态、网络测试、互联探测、探针日志、探针 Shell。</p>
       </div>
       <!-- mng-quick-nav -->
       <div>
@@ -110,6 +145,7 @@
       <button class="tab active" data-tab="list" type="button">探针列表</button>
       <button class="tab" data-tab="status" type="button">探针状态</button>
       <button class="tab" data-tab="network" type="button">网络测试</button>
+      <button class="tab" data-tab="mesh" type="button">互联探测</button>
       <button class="tab" data-tab="logs" type="button">探针日志</button>
       <button class="tab" data-tab="shell" type="button">探针 Shell</button>
     </div>
@@ -234,6 +270,21 @@
           </thead>
           <tbody id="network-result-body"></tbody>
         </table>
+      </section>
+
+      <section id="section-mesh" class="section">
+        <div class="mesh-toolbar">
+          <label class="muted" for="mesh-cycle-min">共用拨测周期 (分钟)</label>
+          <input id="mesh-cycle-min" class="compact-input" type="number" min="1" max="1440" value="15" />
+          <span class="mesh-note">10 包 ICMP 统计延迟与丢包 · 自动探测目标公网 IPv4 / IPv6（不含手机节点）</span>
+          <button id="btn-mesh-select-v4" class="btn" type="button">全选可用 IPv4</button>
+          <button id="btn-mesh-select-v6" class="btn" type="button">全选可用 IPv6</button>
+          <button id="btn-mesh-clear" class="btn" type="button">清空全部</button>
+          <button id="btn-mesh-save" class="btn primary" type="button">保存并下发</button>
+          <button id="btn-mesh-refresh" class="btn" type="button">刷新配置与结果</button>
+        </div>
+        <div id="mesh-summary" class="result-summary">正在加载节点互联探测配置...</div>
+        <div id="mesh-matrix-wrap" class="mesh-matrix-wrap"></div>
       </section>
 
       <section id="section-logs" class="section">
@@ -400,6 +451,13 @@
       editingNetworkTaskID: '',
       networkTasks: [],
       networkResults: [],
+      meshNodes: [],
+      meshCycleSec: 900,
+      meshCount: 10,
+      meshLinksMap: new Map(),
+      meshLatestMap: new Map(),
+      meshDirty: false,
+      meshSaving: false,
     };
 
     function setStatus(message, level) {
@@ -1712,6 +1770,305 @@
       setStatus(`升级命令已下发：#${nodeNo}`, 'ok');
     }
 
+    function meshLinkKey(srcID, dstID) {
+      return `${String(srcID)}->${String(dstID)}`;
+    }
+
+    function meshLatestKey(srcID, dstID, family) {
+      return `${String(srcID)}->${String(dstID)}:${String(family)}`;
+    }
+
+    function applyMeshOverviewPayload(payload) {
+      const cfg = (payload && payload.config) || {};
+      state.meshNodes = Array.isArray(payload && payload.nodes) ? payload.nodes : [];
+      state.meshCycleSec = Math.max(60, Math.min(86400, Number(cfg.cycle_sec) || 900));
+      state.meshCount = Number(cfg.count) || 10;
+      state.meshLinksMap = new Map();
+      const links = Array.isArray(cfg.links) ? cfg.links : [];
+      for (const link of links) {
+        const src = String(link.source_node_id || '').trim();
+        const dst = String(link.target_node_id || '').trim();
+        if (!src || !dst || src === dst) continue;
+        if (!link.ipv4 && !link.ipv6) continue;
+        state.meshLinksMap.set(meshLinkKey(src, dst), { ipv4: Boolean(link.ipv4), ipv6: Boolean(link.ipv6) });
+      }
+      state.meshLatestMap = new Map();
+      const latest = Array.isArray(payload && payload.latest) ? payload.latest : [];
+      for (const item of latest) {
+        const src = String(item.source_node_id || '').trim();
+        const dst = String(item.target_node_id || '').trim();
+        const fam = String(item.ip_family || '').trim().toLowerCase();
+        if (!src || !dst || !fam) continue;
+        state.meshLatestMap.set(meshLatestKey(src, dst, fam), item);
+      }
+      state.meshDirty = false;
+      const cycleInput = document.getElementById('mesh-cycle-min');
+      if (cycleInput) cycleInput.value = String(Math.max(1, Math.round(state.meshCycleSec / 60)));
+      renderMeshMatrix();
+    }
+
+    async function refreshMeshConfig(silent) {
+      const payload = await requestJSON('/mng/api/probe/mesh/config');
+      applyMeshOverviewPayload(payload);
+      if (!silent) setStatus('互联探测配置与结果已刷新', 'ok');
+    }
+
+    function countMeshSelections() {
+      let v4 = 0;
+      let v6 = 0;
+      for (const link of state.meshLinksMap.values()) {
+        if (link.ipv4) v4 += 1;
+        if (link.ipv6) v6 += 1;
+      }
+      return { v4, v6, total: v4 + v6 };
+    }
+
+    function updateMeshSummary() {
+      const el = document.getElementById('mesh-summary');
+      if (!el) return;
+      const counts = countMeshSelections();
+      const cycleMin = Math.max(1, Math.round((Number(state.meshCycleSec) || 900) / 60));
+      const dirtyHTML = state.meshDirty ? ' · <span class="mesh-dirty">有未保存更改，请点击「保存并下发」</span>' : '';
+      el.innerHTML = `可选节点 ${state.meshNodes.length} 个（已排除手机） · 已勾选互联探测 ${counts.total} 项（IPv4: ${counts.v4} / IPv6: ${counts.v6}） · 共用周期 ${cycleMin} 分钟 · ${state.meshCount || 10} 包/轮${dirtyHTML}`;
+    }
+
+    function setMeshCellFlag(srcID, dstID, family, checked) {
+      if (!srcID || !dstID || srcID === dstID) return;
+      const key = meshLinkKey(srcID, dstID);
+      const cur = state.meshLinksMap.get(key) || { ipv4: false, ipv6: false };
+      cur[family] = Boolean(checked);
+      if (!cur.ipv4 && !cur.ipv6) {
+        state.meshLinksMap.delete(key);
+      } else {
+        state.meshLinksMap.set(key, cur);
+      }
+      state.meshDirty = true;
+    }
+
+    function batchToggleMeshFamily(family, onlyWithPublicIP) {
+      const nodes = state.meshNodes;
+      if (nodes.length < 2) {
+        setStatus('至少需要 2 个非手机节点才能配置互联探测', 'warn');
+        return;
+      }
+      const ipKey = family === 'ipv6' ? 'public_ipv6' : 'public_ipv4';
+      const hasAnyPublic = nodes.some((n) => Boolean(String(n[ipKey] || '').trim()));
+      let changed = 0;
+      for (const src of nodes) {
+        for (const dst of nodes) {
+          if (src.node_id === dst.node_id) continue;
+          if (onlyWithPublicIP && hasAnyPublic && !String(dst[ipKey] || '').trim()) continue;
+          setMeshCellFlag(src.node_id, dst.node_id, family, true);
+          changed += 1;
+        }
+      }
+      renderMeshMatrix();
+      if (changed === 0) {
+        setStatus(`当前没有上报公网 ${family.toUpperCase()} 的目标节点`, 'warn');
+      } else {
+        setStatus(`已勾选 ${changed} 条 ${family.toUpperCase()} 互联探测（尚未保存）`, 'warn');
+      }
+    }
+
+    function toggleMeshAxis(axis, nodeID, family) {
+      const nodes = state.meshNodes;
+      const pairs = [];
+      for (const other of nodes) {
+        if (other.node_id === nodeID) continue;
+        if (axis === 'row') {
+          pairs.push([nodeID, other.node_id]);
+        } else {
+          pairs.push([other.node_id, nodeID]);
+        }
+      }
+      if (!pairs.length) return;
+      const allChecked = pairs.every(([s, d]) => {
+        const cur = state.meshLinksMap.get(meshLinkKey(s, d));
+        return Boolean(cur && cur[family]);
+      });
+      const nextVal = !allChecked;
+      for (const [s, d] of pairs) {
+        setMeshCellFlag(s, d, family, nextVal);
+      }
+      renderMeshMatrix();
+    }
+
+    function clearAllMeshLinks() {
+      state.meshLinksMap.clear();
+      state.meshDirty = true;
+      renderMeshMatrix();
+      setStatus('已清空全部互联探测勾选（尚未保存）', 'warn');
+    }
+
+    function formatMeshLatestRow(latest, label) {
+      if (!latest) return '';
+      if (!latest.available) {
+        return `<div class="mesh-latest-row" title="等待探针上报首轮结果">${label} 待采样</div>`;
+      }
+      const lat = Number(latest.latency_avg_ms);
+      const loss = Number(latest.loss_percent);
+      const hasLat = Number.isFinite(lat) && lat >= 0;
+      const hasLoss = Number.isFinite(loss) && loss >= 0;
+      let cls = 'ok';
+      if (!hasLat || (hasLoss && loss >= 15)) cls = 'bad';
+      else if (hasLoss && loss > 0) cls = 'warn';
+      const staleCls = latest.stale ? ' stale' : '';
+      const latText = hasLat ? `${lat >= 100 ? lat.toFixed(0) : lat.toFixed(1)}ms` : '超时';
+      const lossText = hasLoss ? `${loss >= 100 ? '100' : loss.toFixed(0)}%` : '—';
+      const tipParts = [
+        `${label} 最新结果`,
+        latest.target ? `目标: ${latest.target}` : '',
+        latest.sent ? `发/收: ${latest.sent}/${latest.received || 0}` : '',
+        latest.timestamp ? `时间: ${formatTime(latest.timestamp)}` : '',
+        latest.stale ? '状态: 已过期或源节点离线' : '',
+        latest.error ? `错误: ${latest.error}` : '',
+      ].filter(Boolean).join('\n');
+      return `<div class="mesh-latest-row ${cls}${staleCls}" title="${escapeHTML(tipParts)}">${label} ${escapeHTML(latText)} · ${escapeHTML(lossText)}</div>`;
+    }
+
+    function renderMeshMatrix() {
+      updateMeshSummary();
+      const wrap = document.getElementById('mesh-matrix-wrap');
+      if (!wrap) return;
+      const nodes = state.meshNodes;
+      if (!nodes.length) {
+        wrap.innerHTML = '<div style="padding:20px;text-align:center;" class="muted">暂无可参与互联探测的节点（手机节点已自动排除）。</div>';
+        return;
+      }
+
+      const headerCols = nodes.map((dst) => {
+        const name = String(dst.node_name || `#${dst.node_no}`).trim();
+        const v4 = String(dst.public_ipv4 || '').trim();
+        const v6 = String(dst.public_ipv6 || '').trim();
+        const v4Badge = v4
+          ? `<span class="mesh-ip-tag ok-v4" title="公网 IPv4: ${escapeHTML(v4)}">v4</span>`
+          : '<span class="mesh-ip-tag" title="暂未上报公网 IPv4">无v4</span>';
+        const v6Badge = v6
+          ? `<span class="mesh-ip-tag ok-v6" title="公网 IPv6: ${escapeHTML(v6)}">v6</span>`
+          : '<span class="mesh-ip-tag" title="暂未上报公网 IPv6">无v6</span>';
+        return `
+          <th>
+            <div class="mesh-node-title" style="justify-content:center;" title="#${dst.node_no} ${escapeHTML(name)}">
+              <span class="mesh-dot${dst.online ? ' online' : ''}"></span>
+              <span>#${dst.node_no} ${escapeHTML(name)}</span>
+            </div>
+            <div class="mesh-ip-badges">${v4Badge}${v6Badge}</div>
+            <div class="mesh-axis-ops">
+              <button class="mesh-mini-btn" type="button" data-action="mesh-col-toggle" data-node-id="${escapeHTML(dst.node_id)}" data-family="ipv4" title="整列切换 IPv4">列v4</button>
+              <button class="mesh-mini-btn" type="button" data-action="mesh-col-toggle" data-node-id="${escapeHTML(dst.node_id)}" data-family="ipv6" title="整列切换 IPv6">列v6</button>
+            </div>
+          </th>
+        `;
+      }).join('');
+
+      const rowsHTML = nodes.map((src) => {
+        const srcName = String(src.node_name || `#${src.node_no}`).trim();
+        const cells = nodes.map((dst) => {
+          if (src.node_id === dst.node_id) {
+            return '<td class="mesh-cell self" title="节点自身">—</td>';
+          }
+          const link = state.meshLinksMap.get(meshLinkKey(src.node_id, dst.node_id)) || { ipv4: false, ipv6: false };
+          const hasV4 = Boolean(String(dst.public_ipv4 || '').trim());
+          const hasV6 = Boolean(String(dst.public_ipv6 || '').trim());
+          const v4Tip = hasV4 ? `探测目标公网 IPv4: ${dst.public_ipv4}` : '目标暂未上报公网 IPv4（勾选后待其上报自动生效）';
+          const v6Tip = hasV6 ? `探测目标公网 IPv6: ${dst.public_ipv6}` : '目标暂未上报公网 IPv6（勾选后待其上报自动生效）';
+          const latestRows = [
+            link.ipv4 ? formatMeshLatestRow(state.meshLatestMap.get(meshLatestKey(src.node_id, dst.node_id, 'ipv4')), 'v4') : '',
+            link.ipv6 ? formatMeshLatestRow(state.meshLatestMap.get(meshLatestKey(src.node_id, dst.node_id, 'ipv6')), 'v6') : '',
+          ].filter(Boolean).join('');
+          const activeCls = (link.ipv4 || link.ipv6) ? ' active-link' : '';
+          return `
+            <td class="mesh-cell${activeCls}">
+              <div class="mesh-checks">
+                <label class="mesh-chk v4${link.ipv4 ? ' checked' : ''}${hasV4 ? '' : ' no-ip'}" title="${escapeHTML(v4Tip)}">
+                  <input type="checkbox" data-mesh-src="${escapeHTML(src.node_id)}" data-mesh-dst="${escapeHTML(dst.node_id)}" data-mesh-family="ipv4" ${link.ipv4 ? 'checked' : ''} />
+                  <span>v4</span>
+                </label>
+                <label class="mesh-chk v6${link.ipv6 ? ' checked' : ''}${hasV6 ? '' : ' no-ip'}" title="${escapeHTML(v6Tip)}">
+                  <input type="checkbox" data-mesh-src="${escapeHTML(src.node_id)}" data-mesh-dst="${escapeHTML(dst.node_id)}" data-mesh-family="ipv6" ${link.ipv6 ? 'checked' : ''} />
+                  <span>v6</span>
+                </label>
+              </div>
+              ${latestRows ? `<div class="mesh-latest">${latestRows}</div>` : ''}
+            </td>
+          `;
+        }).join('');
+        return `
+          <tr>
+            <th class="mesh-row-head">
+              <div class="mesh-node-title" title="#${src.node_no} ${escapeHTML(srcName)}">
+                <span class="mesh-dot${src.online ? ' online' : ''}"></span>
+                <span>#${src.node_no} ${escapeHTML(srcName)}</span>
+              </div>
+              <div class="mesh-axis-ops">
+                <button class="mesh-mini-btn" type="button" data-action="mesh-row-toggle" data-node-id="${escapeHTML(src.node_id)}" data-family="ipv4" title="整行切换 IPv4">行v4</button>
+                <button class="mesh-mini-btn" type="button" data-action="mesh-row-toggle" data-node-id="${escapeHTML(src.node_id)}" data-family="ipv6" title="整行切换 IPv6">行v6</button>
+              </div>
+            </th>
+            ${cells}
+          </tr>
+        `;
+      }).join('');
+
+      wrap.innerHTML = `
+        <table class="mesh-matrix">
+          <thead>
+            <tr>
+              <th class="mesh-corner">源节点 ↓ \\ 目标节点 →</th>
+              ${headerCols}
+            </tr>
+          </thead>
+          <tbody>${rowsHTML}</tbody>
+        </table>
+      `;
+
+      wrap.querySelectorAll('input[data-mesh-src]').forEach((input) => {
+        input.addEventListener('change', () => {
+          const srcID = String(input.getAttribute('data-mesh-src') || '').trim();
+          const dstID = String(input.getAttribute('data-mesh-dst') || '').trim();
+          const fam = String(input.getAttribute('data-mesh-family') || '').trim();
+          setMeshCellFlag(srcID, dstID, fam, input.checked);
+          const label = input.closest('.mesh-chk');
+          if (label) label.classList.toggle('checked', input.checked);
+          const cell = input.closest('.mesh-cell');
+          if (cell) {
+            const cur = state.meshLinksMap.get(meshLinkKey(srcID, dstID));
+            cell.classList.toggle('active-link', Boolean(cur && (cur.ipv4 || cur.ipv6)));
+          }
+          updateMeshSummary();
+        });
+      });
+    }
+
+    async function saveMeshConfig() {
+      if (state.meshSaving) return;
+      const cycleMin = Math.max(1, Math.min(1440, parseInt(document.getElementById('mesh-cycle-min').value, 10) || 15));
+      const cycleSec = cycleMin * 60;
+      const links = [];
+      for (const [key, val] of state.meshLinksMap.entries()) {
+        if (!val || (!val.ipv4 && !val.ipv6)) continue;
+        const [srcID, dstID] = key.split('->');
+        if (!srcID || !dstID || srcID === dstID) continue;
+        links.push({ source_node_id: srcID, target_node_id: dstID, ipv4: Boolean(val.ipv4), ipv6: Boolean(val.ipv6) });
+      }
+      const btn = document.getElementById('btn-mesh-save');
+      state.meshSaving = true;
+      if (btn) btn.disabled = true;
+      try {
+        const payload = await requestJSON('/mng/api/probe/mesh/update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cycle_sec: cycleSec, links }),
+        });
+        applyMeshOverviewPayload(payload);
+        const counts = countMeshSelections();
+        setStatus(`互联探测配置已保存并下发（共 ${counts.total} 项，周期 ${cycleMin} 分钟，10 包/轮）`, 'ok');
+      } finally {
+        state.meshSaving = false;
+        if (btn) btn.disabled = false;
+      }
+    }
+
     async function upgradeAllNodes() {
       const payload = await requestJSON('/mng/api/probe/upgrade/all', {
         method: 'POST',
@@ -1743,6 +2100,9 @@
         void refreshStatus(true);
         void refreshNetworkMonitor(true);
       }
+      if (tab === 'mesh') {
+        void refreshMeshConfig(true);
+      }
       if (tab === 'shell') {
         void loadShellShortcuts();
       }
@@ -1770,6 +2130,17 @@
     document.getElementById('btn-network-run').addEventListener('click', () => { saveNetworkMonitorTask().catch((err) => setStatus(`网络测试任务保存失败：${err.message || err}`, 'err')); });
     document.getElementById('btn-network-cancel-edit').addEventListener('click', () => { resetNetworkTaskForm(); setStatus('已取消编辑网络测试任务', 'ok'); });
     document.getElementById('btn-network-cycle').addEventListener('click', () => { refreshNetworkMonitor(false).catch((err) => setStatus(`网络测试刷新失败：${err.message || err}`, 'err')); });
+    document.getElementById('mesh-cycle-min').addEventListener('input', () => {
+      const minutes = Math.max(1, Math.min(1440, parseInt(document.getElementById('mesh-cycle-min').value, 10) || 15));
+      state.meshCycleSec = minutes * 60;
+      state.meshDirty = true;
+      updateMeshSummary();
+    });
+    document.getElementById('btn-mesh-select-v4').addEventListener('click', () => { batchToggleMeshFamily('ipv4', true); });
+    document.getElementById('btn-mesh-select-v6').addEventListener('click', () => { batchToggleMeshFamily('ipv6', true); });
+    document.getElementById('btn-mesh-clear').addEventListener('click', () => { clearAllMeshLinks(); });
+    document.getElementById('btn-mesh-save').addEventListener('click', () => { saveMeshConfig().catch((err) => setStatus(`保存互联探测失败：${err.message || err}`, 'err')); });
+    document.getElementById('btn-mesh-refresh').addEventListener('click', () => { refreshMeshConfig(false).catch((err) => setStatus(`刷新互联探测失败：${err.message || err}`, 'err')); });
     document.getElementById('btn-load-logs').addEventListener('click', () => { loadLogs().catch((err) => setStatus(`日志读取失败：${err.message || err}`, 'err')); });
     document.getElementById('btn-shell-start').addEventListener('click', () => { startShellSession().catch((err) => setStatus(`会话启动失败：${err.message || err}`, 'err')); });
     document.getElementById('btn-shell-stop').addEventListener('click', () => { stopShellSession().catch((err) => setStatus(`会话停止失败：${err.message || err}`, 'err')); });
@@ -1901,6 +2272,14 @@
         const taskID = decodeURIComponent(String(button.getAttribute('data-task-id') || ''));
         if (taskID) {
           void deleteNetworkTask(taskID).catch((err) => setStatus(`网络测试任务删除失败：${err.message || err}`, 'err'));
+        }
+        return;
+      }
+      if (action === 'mesh-row-toggle' || action === 'mesh-col-toggle') {
+        const nodeID = String(button.getAttribute('data-node-id') || '').trim();
+        const family = String(button.getAttribute('data-family') || '').trim();
+        if (nodeID && (family === 'ipv4' || family === 'ipv6')) {
+          toggleMeshAxis(action === 'mesh-row-toggle' ? 'row' : 'col', nodeID, family);
         }
       }
     });

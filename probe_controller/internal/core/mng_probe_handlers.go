@@ -419,9 +419,16 @@ func mngProbeNetworkMonitorResultsHandler(w http.ResponseWriter, r *http.Request
 		limit := normalizeAdminLogLines(r.URL.Query().Get("limit"))
 		results = loadProbeNetworkMonitorResultsLocked(limit)
 	}
+	filtered := make([]probeNetworkMonitorResultRecord, 0, len(results))
+	for _, item := range results {
+		if isProbeMeshTaskID(item.TaskID) {
+			continue
+		}
+		filtered = append(filtered, item)
+	}
 	taskNames := probeNetworkMonitorTaskNamesByIDLocked()
 	ProbeStore.mu.RUnlock()
-	writeJSON(w, http.StatusOK, map[string]interface{}{"items": attachProbeNetworkMonitorResultTaskNames(results, taskNames)})
+	writeJSON(w, http.StatusOK, map[string]interface{}{"items": attachProbeNetworkMonitorResultTaskNames(filtered, taskNames)})
 }
 
 func mngProbeNetworkMonitorTaskUpsertHandler(w http.ResponseWriter, r *http.Request) {
@@ -508,6 +515,39 @@ func mngProbeNetworkMonitorTaskDeleteHandler(w http.ResponseWriter, r *http.Requ
 
 	dispatchProbeNetworkMonitorTaskUpdates(allNodeIDs)
 	writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true})
+}
+
+func mngProbeMeshConfigHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	writeJSON(w, http.StatusOK, buildMngProbeMeshOverview())
+}
+
+func mngProbeMeshUpdateHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req mngProbeMeshUpdateRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json body"})
+		return
+	}
+	ProbeStore.mu.Lock()
+	_, affectedSources, err := updateProbeNetworkMeshConfigLocked(req)
+	ProbeStore.mu.Unlock()
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if err := ProbeStore.Save(); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to persist network mesh config"})
+		return
+	}
+	dispatchProbeNetworkMonitorTaskUpdates(affectedSources)
+	writeJSON(w, http.StatusOK, buildMngProbeMeshOverview())
 }
 
 func mngProbeUpgradeHandler(w http.ResponseWriter, r *http.Request) {

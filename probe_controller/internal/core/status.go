@@ -170,6 +170,23 @@ func dashboardNetworkHandler(w http.ResponseWriter, r *http.Request) {
 	writeDashboardJSONSnapshot(w, r, snapshot)
 }
 
+func dashboardMeshHandler(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/dashboard/mesh" {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	period := normalizeDashboardMeshPeriod(r.URL.Query().Get("period"))
+	snapshot := renderDashboardSnapshotCoalesced("mesh:"+period, func() interface{} {
+		return publicDashboardMeshMetrics(period)
+	})
+	writeDashboardJSONSnapshot(w, r, snapshot)
+}
+
 type dashboardPublicProbeItem struct {
 	NodeNo               int                           `json:"node_no"`
 	NodeName             string                        `json:"node_name"`
