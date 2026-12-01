@@ -17,11 +17,12 @@ const (
 )
 
 type probeNetworkMeshConfig struct {
-	CycleSec  int                    `json:"cycle_sec"`
-	Count     int                    `json:"count"`
-	TimeoutMS int                    `json:"timeout_ms"`
-	Links     []probeNetworkMeshLink `json:"links"`
-	UpdatedAt string                 `json:"updated_at,omitempty"`
+	CycleSec        int                    `json:"cycle_sec"`
+	Count           int                    `json:"count"`
+	TimeoutMS       int                    `json:"timeout_ms"`
+	ExcludedNodeIDs []string               `json:"excluded_node_ids,omitempty"`
+	Links           []probeNetworkMeshLink `json:"links"`
+	UpdatedAt       string                 `json:"updated_at,omitempty"`
 }
 
 type probeNetworkMeshLink struct {
@@ -77,11 +78,12 @@ func normalizeProbeNetworkMeshCycleSec(raw int) int {
 
 func normalizeProbeNetworkMeshConfig(raw probeNetworkMeshConfig) probeNetworkMeshConfig {
 	out := probeNetworkMeshConfig{
-		CycleSec:  normalizeProbeNetworkMeshCycleSec(raw.CycleSec),
-		Count:     probeNetworkMeshPacketCount,
-		TimeoutMS: normalizeProbeNetworkMonitorTimeoutMS(raw.TimeoutMS),
-		Links:     []probeNetworkMeshLink{},
-		UpdatedAt: strings.TrimSpace(raw.UpdatedAt),
+		CycleSec:        normalizeProbeNetworkMeshCycleSec(raw.CycleSec),
+		Count:           probeNetworkMeshPacketCount,
+		TimeoutMS:       normalizeProbeNetworkMonitorTimeoutMS(raw.TimeoutMS),
+		ExcludedNodeIDs: []string{},
+		Links:           []probeNetworkMeshLink{},
+		UpdatedAt:       strings.TrimSpace(raw.UpdatedAt),
 	}
 	if raw.Count >= 1 && raw.Count <= 10 {
 		out.Count = raw.Count
@@ -90,11 +92,27 @@ func normalizeProbeNetworkMeshConfig(raw probeNetworkMeshConfig) probeNetworkMes
 		out.TimeoutMS = probeNetworkMeshTimeoutMS
 	}
 
+	excludedSet := make(map[string]bool, len(raw.ExcludedNodeIDs))
+	for _, rawID := range raw.ExcludedNodeIDs {
+		cleanID := normalizeProbeNodeID(rawID)
+		if cleanID == "" || excludedSet[cleanID] {
+			continue
+		}
+		excludedSet[cleanID] = true
+		out.ExcludedNodeIDs = append(out.ExcludedNodeIDs, cleanID)
+	}
+	sort.Slice(out.ExcludedNodeIDs, func(i, j int) bool {
+		return compareProbeNodeIDOrder(out.ExcludedNodeIDs[i], out.ExcludedNodeIDs[j])
+	})
+
 	merged := make(map[string]probeNetworkMeshLink, len(raw.Links))
 	for _, link := range raw.Links {
 		src := normalizeProbeNodeID(link.SourceNodeID)
 		dst := normalizeProbeNodeID(link.TargetNodeID)
 		if src == "" || dst == "" || src == dst {
+			continue
+		}
+		if excludedSet[src] || excludedSet[dst] {
 			continue
 		}
 		if !link.IPv4 && !link.IPv6 {
@@ -329,6 +347,17 @@ func updateProbeNetworkMeshConfigLocked(req mngProbeMeshUpdateRequest) (probeNet
 		}
 	}
 
+	excludedSet := make(map[string]bool, len(req.ExcludedNodeIDs))
+	filteredExcluded := make([]string, 0, len(req.ExcludedNodeIDs))
+	for _, rawID := range req.ExcludedNodeIDs {
+		id := normalizeProbeNodeID(rawID)
+		if id == "" || !eligible[id] || excludedSet[id] {
+			continue
+		}
+		excludedSet[id] = true
+		filteredExcluded = append(filteredExcluded, id)
+	}
+
 	filteredLinks := make([]probeNetworkMeshLink, 0, len(req.Links))
 	for _, link := range req.Links {
 		src := normalizeProbeNodeID(link.SourceNodeID)
@@ -336,7 +365,7 @@ func updateProbeNetworkMeshConfigLocked(req mngProbeMeshUpdateRequest) (probeNet
 		if src == "" || dst == "" || src == dst {
 			continue
 		}
-		if !eligible[src] || !eligible[dst] {
+		if !eligible[src] || !eligible[dst] || excludedSet[src] || excludedSet[dst] {
 			continue
 		}
 		if !link.IPv4 && !link.IPv6 {
@@ -351,11 +380,12 @@ func updateProbeNetworkMeshConfigLocked(req mngProbeMeshUpdateRequest) (probeNet
 	}
 
 	next := normalizeProbeNetworkMeshConfig(probeNetworkMeshConfig{
-		CycleSec:  req.CycleSec,
-		Count:     probeNetworkMeshPacketCount,
-		TimeoutMS: probeNetworkMeshTimeoutMS,
-		Links:     filteredLinks,
-		UpdatedAt: time.Now().UTC().Format(time.RFC3339),
+		CycleSec:        req.CycleSec,
+		Count:           probeNetworkMeshPacketCount,
+		TimeoutMS:       probeNetworkMeshTimeoutMS,
+		ExcludedNodeIDs: filteredExcluded,
+		Links:           filteredLinks,
+		UpdatedAt:       time.Now().UTC().Format(time.RFC3339),
 	})
 	ProbeStore.data.NetworkMesh = next
 
@@ -407,8 +437,9 @@ func meshSourceLinksEqual(a, b map[string]probeNetworkMeshLink) bool {
 }
 
 type mngProbeMeshUpdateRequest struct {
-	CycleSec int                    `json:"cycle_sec"`
-	Links    []probeNetworkMeshLink `json:"links"`
+	CycleSec        int                    `json:"cycle_sec"`
+	ExcludedNodeIDs []string               `json:"excluded_node_ids,omitempty"`
+	Links           []probeNetworkMeshLink `json:"links"`
 }
 
 type mngProbeMeshNodeItem struct {

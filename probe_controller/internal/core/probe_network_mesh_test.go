@@ -181,6 +181,30 @@ func TestProbeNetworkMeshCompileExcludesPhonesAndUsesPublicIPs(t *testing.T) {
 	if tasks1[0].ID != "mesh:2:ipv4" || tasks1[0].Targets[0] != "198.51.100.20" || tasks1[0].Count != 10 || tasks1[0].CycleSec != 900 {
 		t.Fatalf("unexpected compiled mesh task: %+v", tasks1[0])
 	}
+
+	// Excluding node 2 removes it from active links & persists excluded_node_ids.
+	ProbeStore.mu.Lock()
+	cfg2, affected2, err := updateProbeNetworkMeshConfigLocked(mngProbeMeshUpdateRequest{
+		CycleSec:        900,
+		ExcludedNodeIDs: []string{"2", "3"},
+		Links: []probeNetworkMeshLink{
+			{SourceNodeID: "1", TargetNodeID: "2", IPv4: true},
+		},
+	})
+	tasksAfterExclude := probeNetworkMonitorTasksForNodeLocked("1")
+	ProbeStore.mu.Unlock()
+	if err != nil {
+		t.Fatalf("update excluded mesh config: %v", err)
+	}
+	if len(cfg2.ExcludedNodeIDs) != 1 || cfg2.ExcludedNodeIDs[0] != "2" {
+		t.Fatalf("excluded_node_ids=%+v, want [2]", cfg2.ExcludedNodeIDs)
+	}
+	if len(cfg2.Links) != 0 || len(tasksAfterExclude) != 0 {
+		t.Fatalf("links=%+v tasks=%+v, want empty after excluding node 2", cfg2.Links, tasksAfterExclude)
+	}
+	if len(affected2) != 1 || affected2[0] != "1" {
+		t.Fatalf("affected2=%+v, want [1]", affected2)
+	}
 }
 
 func TestDashboardMeshHandlerPeriodsDesensitizationAndETag(t *testing.T) {

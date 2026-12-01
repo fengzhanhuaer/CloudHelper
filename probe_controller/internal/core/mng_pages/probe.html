@@ -80,6 +80,14 @@
     .mesh-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
     .mesh-note { font-size:12px; color:#8b949e; padding:4px 10px; border-radius:999px; border:1px solid #30363d; background:#0d1117; }
     .mesh-dirty { color:#f2cc60; font-weight:600; }
+    .mesh-node-picker { border:1px solid #30363d; border-radius:10px; background:#0d1117; padding:10px 12px; margin-bottom:10px; }
+    .mesh-node-picker-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:8px; font-size:12.5px; color:#8b949e; }
+    .mesh-node-picker-ops { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+    .mesh-node-chips { display:flex; flex-wrap:wrap; gap:6px; }
+    .mesh-node-chip { display:inline-flex; align-items:center; gap:6px; padding:4px 9px; border-radius:8px; border:1px solid #30363d; background:#161b22; color:#8b949e; font-size:12px; cursor:pointer; user-select:none; transition:border-color .15s, background .15s, color .15s; }
+    .mesh-node-chip input { margin:0; cursor:pointer; }
+    .mesh-node-chip.checked { border-color:rgba(88,166,255,.55); background:rgba(31,111,235,.14); color:#e6edf3; }
+    .mesh-node-chip:hover { border-color:#58a6ff; }
     .mesh-matrix-wrap { max-width:100%; max-height:68vh; overflow:auto; border:1px solid #30363d; border-radius:10px; background:#0d1117; }
     .mesh-matrix { width:max-content; min-width:100%; border-collapse:separate; border-spacing:0; margin-top:0; }
     .mesh-matrix th, .mesh-matrix td { border-right:1px solid #21262d; border-bottom:1px solid #21262d; padding:7px 8px; vertical-align:middle; font-size:12px; }
@@ -283,6 +291,17 @@
           <button id="btn-mesh-save" class="btn primary" type="button">保存并下发</button>
           <button id="btn-mesh-refresh" class="btn" type="button">刷新配置与结果</button>
         </div>
+        <div class="mesh-node-picker">
+          <div class="mesh-node-picker-head">
+            <span id="mesh-node-picker-label">坐标节点选择（勾选后组成横竖坐标，默认全选）</span>
+            <div class="mesh-node-picker-ops">
+              <button id="btn-mesh-nodes-all" class="mesh-mini-btn" type="button">全选节点</button>
+              <button id="btn-mesh-nodes-online" class="mesh-mini-btn" type="button">仅选在线</button>
+              <button id="btn-mesh-nodes-none" class="mesh-mini-btn" type="button">取消全选</button>
+            </div>
+          </div>
+          <div id="mesh-node-chips" class="mesh-node-chips"></div>
+        </div>
         <div id="mesh-summary" class="result-summary">正在加载节点互联探测配置...</div>
         <div id="mesh-matrix-wrap" class="mesh-matrix-wrap"></div>
       </section>
@@ -452,6 +471,7 @@
       networkTasks: [],
       networkResults: [],
       meshNodes: [],
+      meshSelectedNodeIDs: new Set(),
       meshCycleSec: 900,
       meshCount: 10,
       meshLinksMap: new Map(),
@@ -1778,11 +1798,22 @@
       return `${String(srcID)}->${String(dstID)}:${String(family)}`;
     }
 
+    function getSelectedMeshNodes() {
+      return state.meshNodes.filter((n) => state.meshSelectedNodeIDs.has(n.node_id));
+    }
+
     function applyMeshOverviewPayload(payload) {
       const cfg = (payload && payload.config) || {};
       state.meshNodes = Array.isArray(payload && payload.nodes) ? payload.nodes : [];
       state.meshCycleSec = Math.max(60, Math.min(86400, Number(cfg.cycle_sec) || 900));
       state.meshCount = Number(cfg.count) || 10;
+      const excluded = new Set((Array.isArray(cfg.excluded_node_ids) ? cfg.excluded_node_ids : []).map((x) => String(x || '').trim()).filter(Boolean));
+      state.meshSelectedNodeIDs = new Set();
+      for (const node of state.meshNodes) {
+        if (!excluded.has(node.node_id)) {
+          state.meshSelectedNodeIDs.add(node.node_id);
+        }
+      }
       state.meshLinksMap = new Map();
       const links = Array.isArray(cfg.links) ? cfg.links : [];
       for (const link of links) {
@@ -1804,6 +1835,72 @@
       state.meshDirty = false;
       const cycleInput = document.getElementById('mesh-cycle-min');
       if (cycleInput) cycleInput.value = String(Math.max(1, Math.round(state.meshCycleSec / 60)));
+      renderMeshNodeSelector();
+      renderMeshMatrix();
+    }
+
+    function renderMeshNodeSelector() {
+      const host = document.getElementById('mesh-node-chips');
+      const labelEl = document.getElementById('mesh-node-picker-label');
+      if (labelEl) {
+        labelEl.textContent = `参与横竖坐标的探针（默认勾选，已选 ${state.meshSelectedNodeIDs.size} / ${state.meshNodes.length}）`;
+      }
+      if (!host) return;
+      if (!state.meshNodes.length) {
+        host.innerHTML = '<span class="muted">暂无可选节点</span>';
+        return;
+      }
+      host.innerHTML = state.meshNodes.map((node) => {
+        const checked = state.meshSelectedNodeIDs.has(node.node_id);
+        const name = String(node.node_name || `#${node.node_no}`).trim();
+        const v4 = String(node.public_ipv4 || '').trim();
+        const v6 = String(node.public_ipv6 || '').trim();
+        const tags = [];
+        if (v4) tags.push(`<span class="mesh-ip-tag ok-v4">v4</span>`);
+        if (v6) tags.push(`<span class="mesh-ip-tag ok-v6">v6</span>`);
+        const tip = [
+          `#${node.node_no} ${name}`,
+          node.online ? '状态: 在线' : '状态: 离线',
+          v4 ? `公网 IPv4: ${v4}${node.ipv4_carrier ? ' (' + node.ipv4_carrier + ')' : ''}` : '公网 IPv4: 无',
+          v6 ? `公网 IPv6: ${v6}${node.ipv6_carrier ? ' (' + node.ipv6_carrier + ')' : ''}` : '公网 IPv6: 无',
+        ].join('\n');
+        return `
+          <label class="mesh-node-chip${checked ? ' checked' : ''}" title="${escapeHTML(tip)}">
+            <input type="checkbox" data-mesh-axis-node="${escapeHTML(node.node_id)}" ${checked ? 'checked' : ''} />
+            <span class="mesh-dot${node.online ? ' online' : ''}"></span>
+            <span>#${node.node_no} ${escapeHTML(name)}</span>
+            ${tags.join('')}
+          </label>
+        `;
+      }).join('');
+
+      host.querySelectorAll('input[data-mesh-axis-node]').forEach((input) => {
+        input.addEventListener('change', () => {
+          const nodeID = String(input.getAttribute('data-mesh-axis-node') || '').trim();
+          if (!nodeID) return;
+          if (input.checked) state.meshSelectedNodeIDs.add(nodeID);
+          else state.meshSelectedNodeIDs.delete(nodeID);
+          state.meshDirty = true;
+          const chip = input.closest('.mesh-node-chip');
+          if (chip) chip.classList.toggle('checked', input.checked);
+          const lbl = document.getElementById('mesh-node-picker-label');
+          if (lbl) lbl.textContent = `参与横竖坐标的探针（默认勾选，已选 ${state.meshSelectedNodeIDs.size} / ${state.meshNodes.length}）`;
+          renderMeshMatrix();
+        });
+      });
+    }
+
+    function setMeshSelectedNodesMode(mode) {
+      state.meshSelectedNodeIDs.clear();
+      if (mode === 'all') {
+        for (const n of state.meshNodes) state.meshSelectedNodeIDs.add(n.node_id);
+      } else if (mode === 'online') {
+        for (const n of state.meshNodes) {
+          if (n.online) state.meshSelectedNodeIDs.add(n.node_id);
+        }
+      }
+      state.meshDirty = true;
+      renderMeshNodeSelector();
       renderMeshMatrix();
     }
 
@@ -1816,7 +1913,9 @@
     function countMeshSelections() {
       let v4 = 0;
       let v6 = 0;
-      for (const link of state.meshLinksMap.values()) {
+      for (const [key, link] of state.meshLinksMap.entries()) {
+        const [srcID, dstID] = key.split('->');
+        if (!state.meshSelectedNodeIDs.has(srcID) || !state.meshSelectedNodeIDs.has(dstID)) continue;
         if (link.ipv4) v4 += 1;
         if (link.ipv6) v6 += 1;
       }
@@ -1827,9 +1926,10 @@
       const el = document.getElementById('mesh-summary');
       if (!el) return;
       const counts = countMeshSelections();
+      const selectedCount = state.meshSelectedNodeIDs.size;
       const cycleMin = Math.max(1, Math.round((Number(state.meshCycleSec) || 900) / 60));
       const dirtyHTML = state.meshDirty ? ' · <span class="mesh-dirty">有未保存更改，请点击「保存并下发」</span>' : '';
-      el.innerHTML = `可选节点 ${state.meshNodes.length} 个（已排除手机） · 已勾选互联探测 ${counts.total} 项（IPv4: ${counts.v4} / IPv6: ${counts.v6}） · 共用周期 ${cycleMin} 分钟 · ${state.meshCount || 10} 包/轮${dirtyHTML}`;
+      el.innerHTML = `坐标节点 ${selectedCount} / ${state.meshNodes.length} 个（已排除手机） · 已勾选互联探测 ${counts.total} 项（IPv4: ${counts.v4} / IPv6: ${counts.v6}） · 共用周期 ${cycleMin} 分钟 · ${state.meshCount || 10} 包/轮${dirtyHTML}`;
     }
 
     function setMeshCellFlag(srcID, dstID, family, checked) {
@@ -1846,9 +1946,9 @@
     }
 
     function batchToggleMeshFamily(family, onlyWithPublicIP) {
-      const nodes = state.meshNodes;
+      const nodes = getSelectedMeshNodes();
       if (nodes.length < 2) {
-        setStatus('至少需要 2 个非手机节点才能配置互联探测', 'warn');
+        setStatus('请先勾选至少 2 个坐标节点再配置互联探测', 'warn');
         return;
       }
       const ipKey = family === 'ipv6' ? 'public_ipv6' : 'public_ipv4';
@@ -1864,14 +1964,14 @@
       }
       renderMeshMatrix();
       if (changed === 0) {
-        setStatus(`当前没有上报公网 ${family.toUpperCase()} 的目标节点`, 'warn');
+        setStatus(`当前勾选节点中没有上报公网 ${family.toUpperCase()} 的目标节点`, 'warn');
       } else {
         setStatus(`已勾选 ${changed} 条 ${family.toUpperCase()} 互联探测（尚未保存）`, 'warn');
       }
     }
 
     function toggleMeshAxis(axis, nodeID, family) {
-      const nodes = state.meshNodes;
+      const nodes = getSelectedMeshNodes();
       const pairs = [];
       for (const other of nodes) {
         if (other.node_id === nodeID) continue;
@@ -1894,10 +1994,16 @@
     }
 
     function clearAllMeshLinks() {
-      state.meshLinksMap.clear();
+      const selected = state.meshSelectedNodeIDs;
+      for (const key of Array.from(state.meshLinksMap.keys())) {
+        const [srcID, dstID] = key.split('->');
+        if (selected.has(srcID) && selected.has(dstID)) {
+          state.meshLinksMap.delete(key);
+        }
+      }
       state.meshDirty = true;
       renderMeshMatrix();
-      setStatus('已清空全部互联探测勾选（尚未保存）', 'warn');
+      setStatus('已清空当前坐标网格的全部互联探测勾选（尚未保存）', 'warn');
     }
 
     function formatMeshLatestRow(latest, label) {
@@ -1930,9 +2036,13 @@
       updateMeshSummary();
       const wrap = document.getElementById('mesh-matrix-wrap');
       if (!wrap) return;
-      const nodes = state.meshNodes;
-      if (!nodes.length) {
+      if (!state.meshNodes.length) {
         wrap.innerHTML = '<div style="padding:20px;text-align:center;" class="muted">暂无可参与互联探测的节点（手机节点已自动排除）。</div>';
+        return;
+      }
+      const nodes = getSelectedMeshNodes();
+      if (!nodes.length) {
+        wrap.innerHTML = '<div style="padding:20px;text-align:center;" class="muted">请先在上方勾选参与横竖坐标的探针节点。</div>';
         return;
       }
 
@@ -2046,11 +2156,15 @@
       if (state.meshSaving) return;
       const cycleMin = Math.max(1, Math.min(1440, parseInt(document.getElementById('mesh-cycle-min').value, 10) || 15));
       const cycleSec = cycleMin * 60;
+      const excludedNodeIDs = state.meshNodes
+        .filter((n) => !state.meshSelectedNodeIDs.has(n.node_id))
+        .map((n) => n.node_id);
       const links = [];
       for (const [key, val] of state.meshLinksMap.entries()) {
         if (!val || (!val.ipv4 && !val.ipv6)) continue;
         const [srcID, dstID] = key.split('->');
         if (!srcID || !dstID || srcID === dstID) continue;
+        if (!state.meshSelectedNodeIDs.has(srcID) || !state.meshSelectedNodeIDs.has(dstID)) continue;
         links.push({ source_node_id: srcID, target_node_id: dstID, ipv4: Boolean(val.ipv4), ipv6: Boolean(val.ipv6) });
       }
       const btn = document.getElementById('btn-mesh-save');
@@ -2060,7 +2174,7 @@
         const payload = await requestJSON('/mng/api/probe/mesh/update', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ cycle_sec: cycleSec, links }),
+          body: JSON.stringify({ cycle_sec: cycleSec, excluded_node_ids: excludedNodeIDs, links }),
         });
         applyMeshOverviewPayload(payload);
         const counts = countMeshSelections();
@@ -2141,6 +2255,9 @@
     document.getElementById('btn-mesh-select-v4').addEventListener('click', () => { batchToggleMeshFamily('ipv4', true); });
     document.getElementById('btn-mesh-select-v6').addEventListener('click', () => { batchToggleMeshFamily('ipv6', true); });
     document.getElementById('btn-mesh-clear').addEventListener('click', () => { clearAllMeshLinks(); });
+    document.getElementById('btn-mesh-nodes-all').addEventListener('click', () => { setMeshSelectedNodesMode('all'); });
+    document.getElementById('btn-mesh-nodes-online').addEventListener('click', () => { setMeshSelectedNodesMode('online'); });
+    document.getElementById('btn-mesh-nodes-none').addEventListener('click', () => { setMeshSelectedNodesMode('none'); });
     document.getElementById('btn-mesh-save').addEventListener('click', () => { saveMeshConfig().catch((err) => setStatus(`保存互联探测失败：${err.message || err}`, 'err')); });
     document.getElementById('btn-mesh-refresh').addEventListener('click', () => { refreshMeshConfig(false).catch((err) => setStatus(`刷新互联探测失败：${err.message || err}`, 'err')); });
     document.getElementById('btn-load-logs').addEventListener('click', () => { loadLogs().catch((err) => setStatus(`日志读取失败：${err.message || err}`, 'err')); });
