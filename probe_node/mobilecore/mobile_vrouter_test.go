@@ -1034,16 +1034,21 @@ func TestMobileVRouteCarrierWorkerRetriesFailedDial(t *testing.T) {
 	resetMobileVRouteVPNStateForTest(t, t.TempDir())
 	oldDial := mobileVRouteCarrierDial
 	oldRetryMin := mobileVRouteCarrierRetryMin
+	peerConns := make(chan net.Conn, 1)
 	mobileVRouteCarrierRetryMin = 5 * time.Millisecond
 	t.Cleanup(func() {
 		stopMobileVRouteCarrierWorkers()
 		closeMobileVRouteCarriers()
+		select {
+		case peer := <-peerConns:
+			peer.Close()
+		default:
+		}
 		mobileVRouteCarrierDial = oldDial
 		mobileVRouteCarrierRetryMin = oldRetryMin
 	})
 
 	attempts := make(chan int, 2)
-	peerConns := make(chan net.Conn, 1)
 	callCount := 0
 	mobileVRouteCarrierDial = func(mobileVRouteForwardPlan) (net.Conn, error) {
 		callCount++
@@ -1073,7 +1078,11 @@ func TestMobileVRouteCarrierWorkerRetriesFailedDial(t *testing.T) {
 			Enabled:         true,
 		}},
 	}
-	startMobileVRouteCarrierWorkers(config)
+	plans := mobileVRouteOutboundCarrierPlans(config)
+	if len(plans) != 1 {
+		t.Fatalf("outbound plans=%d, want 1", len(plans))
+	}
+	startMobileVRouteCarrierWorker(plans[0])
 	for want := 1; want <= 2; want++ {
 		select {
 		case got := <-attempts:
@@ -1084,8 +1093,6 @@ func TestMobileVRouteCarrierWorkerRetriesFailedDial(t *testing.T) {
 			t.Fatalf("timed out waiting for dial attempt %d", want)
 		}
 	}
-	peer := <-peerConns
-	defer peer.Close()
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
 		if active := snapshotMobileVRouteCarriers()["active"]; active == 1 {
