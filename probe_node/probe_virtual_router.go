@@ -8103,6 +8103,7 @@ func snapshotProbeVirtualRouterPhysicalCarriers(rt *probeVirtualRouterRuntime) [
 			ConnectedAt:    connectedAt,
 			ConnectedMS:    connectedMS,
 			StreamsCurrent: 0,
+			RTTMS:          routewire.CarrierRTTMS(carrier.conn),
 			Closed:         false,
 		})
 		carrier.mu.Unlock()

@@ -21,38 +21,36 @@ func chdirTemp(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chdir(old) })
 }
 
-func TestRenewalKeyToFire(t *testing.T) {
-	thresholds := []int{7, 3, 1}
-	none := func(string) bool { return false }
-
-	if _, fire := renewalKeyToFire(8, thresholds, none); fire {
-		t.Fatal("daysUntil=8 should not fire")
+func TestProbeRenewalCadenceAndExpiryChange(t *testing.T) {
+	expire := time.Date(2026, 3, 31, 23, 59, 59, 0, time.UTC)
+	const expiry = "2026-03-31"
+	state := renewalNotifyState{
+		Nodes: map[string]map[string]string{"1": {"expired": "2026-01-31"}},
+		LastSent: map[string]renewalReminderSend{
+			"1": {ExpireAt: expiry, SentAt: time.Date(2026, 3, 12, 9, 0, 0, 0, time.UTC)},
+		},
 	}
-	if key, fire := renewalKeyToFire(7, thresholds, none); !fire || key != "7" {
-		t.Fatalf("daysUntil=7 expected fire 7, got %q %v", key, fire)
+	if state.shouldRemind("2", expiry, expire.AddDate(0, 0, -32), expire) {
+		t.Fatal("reminder outside the calendar-month window")
 	}
-	// Added mid-window: most urgent unfired threshold whose value >= daysUntil.
-	if key, fire := renewalKeyToFire(5, thresholds, none); !fire || key != "7" {
-		t.Fatalf("daysUntil=5 expected fire 7, got %q %v", key, fire)
+	if !state.shouldRemind("2", expiry, expire.AddDate(0, 0, -31), expire) {
+		t.Fatal("month-end boundary should clamp to February 28")
 	}
-	fired7 := func(k string) bool { return k == "7" }
-	if key, fire := renewalKeyToFire(2, thresholds, fired7); !fire || key != "3" {
-		t.Fatalf("daysUntil=2 with 7 fired expected 3, got %q %v", key, fire)
+	if state.shouldRemind("1", expiry, expire.AddDate(0, 0, -16), expire) {
+		t.Fatal("weekly reminder fired again before seven days")
 	}
-	fired73 := func(k string) bool { return k == "7" || k == "3" }
-	if key, fire := renewalKeyToFire(1, thresholds, fired73); !fire || key != "1" {
-		t.Fatalf("daysUntil=1 with 7,3 fired expected 1, got %q %v", key, fire)
+	if !state.shouldRemind("1", expiry, expire.AddDate(0, 0, -14), expire) {
+		t.Fatal("daily reminders did not start at fourteen days")
 	}
-	firedAll := func(k string) bool { return k == "7" || k == "3" || k == "1" }
-	if _, fire := renewalKeyToFire(1, thresholds, firedAll); fire {
-		t.Fatal("daysUntil=1 with all fired should not fire")
+	if !state.shouldRemind("1", "2026-03-30", expire.AddDate(0, 0, -16), expire.AddDate(0, 0, -1)) {
+		t.Fatal("changed expiry reused the old reminder time")
 	}
-	if key, fire := renewalKeyToFire(-1, thresholds, none); !fire || key != "expired" {
-		t.Fatalf("daysUntil=-1 expected expired, got %q %v", key, fire)
+	if !state.shouldRemind("1", expiry, expire.Add(time.Second), expire) {
+		t.Fatal("first expired reminder for the new expiry is missing")
 	}
-	firedExpired := func(k string) bool { return k == "expired" }
-	if _, fire := renewalKeyToFire(-1, thresholds, firedExpired); fire {
-		t.Fatal("daysUntil=-1 with expired fired should not fire")
+	state.Nodes["1"]["expired"] = expiry
+	if state.shouldRemind("1", expiry, expire.AddDate(0, 0, 2), expire) {
+		t.Fatal("previously delivered expired reminder repeated")
 	}
 }
 
@@ -81,11 +79,16 @@ func TestRenewalNotifyStateRoundTrip(t *testing.T) {
 	state := renewalNotifyState{Nodes: map[string]map[string]string{
 		"1": {"7": "2026-06-10"},
 	}}
+	sentAt := time.Date(2026, 6, 3, 9, 0, 0, 0, time.UTC)
+	state.LastSent = map[string]renewalReminderSend{"1": {ExpireAt: "2026-06-10", SentAt: sentAt}}
 	saveRenewalNotifyState(state)
 
 	loaded := loadRenewalNotifyState()
 	if loaded.Nodes["1"]["7"] != "2026-06-10" {
 		t.Fatalf("round trip mismatch: %+v", loaded.Nodes)
+	}
+	if sent := loaded.LastSent["1"]; sent.ExpireAt != "2026-06-10" || !sent.SentAt.Equal(sentAt) {
+		t.Fatalf("last reminder did not round trip: %+v", sent)
 	}
 }
 

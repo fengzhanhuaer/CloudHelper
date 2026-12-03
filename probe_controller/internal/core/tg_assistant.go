@@ -175,7 +175,6 @@ type tgAssistantNotifySettings struct {
 	EnableOffline         bool   `json:"enable_offline"`
 	EnableRenewal         bool   `json:"enable_renewal"`
 	OfflineDebounceSec    int    `json:"offline_debounce_sec"`
-	RenewalThresholds     []int  `json:"renewal_thresholds"`
 	RenewalCheckHour      int    `json:"renewal_check_hour"`
 	LastControllerBaseURL string `json:"last_controller_base_url,omitempty"`
 }
@@ -192,8 +191,6 @@ const (
 	tgAssistantNotifyDefaultDebounceSec = 60
 	tgAssistantNotifyDefaultCheckHour   = 9
 )
-
-var tgAssistantNotifyDefaultThresholds = []int{7, 3, 1}
 
 var tgState = tgAssistantState{
 	challenges: map[string]tgAssistantLoginChallenge{},
@@ -2794,27 +2791,6 @@ func normalizeTGAssistantNotifySettings(raw tgAssistantNotifySettings) tgAssista
 	if out.RenewalCheckHour <= 0 || out.RenewalCheckHour > 23 {
 		out.RenewalCheckHour = tgAssistantNotifyDefaultCheckHour
 	}
-	out.RenewalThresholds = normalizeTGAssistantRenewalThresholds(raw.RenewalThresholds)
-	return out
-}
-
-func normalizeTGAssistantRenewalThresholds(values []int) []int {
-	seen := map[int]struct{}{}
-	out := make([]int, 0, len(values))
-	for _, v := range values {
-		if v <= 0 {
-			continue
-		}
-		if _, ok := seen[v]; ok {
-			continue
-		}
-		seen[v] = struct{}{}
-		out = append(out, v)
-	}
-	if len(out) == 0 {
-		out = append(out, tgAssistantNotifyDefaultThresholds...)
-	}
-	sort.Sort(sort.Reverse(sort.IntSlice(out)))
 	return out
 }
 
@@ -2846,6 +2822,7 @@ func setTGAssistantNotifySettings(req tgAssistantNotifySettingsRequest) (tgAssis
 	}
 	current := normalizeTGAssistantNotifySettings(TGAssistantStore.data.Notify)
 	previousAccountID = current.NotifyAccountID
+	previousCheckHour := current.RenewalCheckHour
 	current.NotifyAccountID = notifyAccountID
 	current.EnableOffline = req.EnableOffline
 	current.EnableRenewal = req.EnableRenewal
@@ -2861,6 +2838,10 @@ func setTGAssistantNotifySettings(req tgAssistantNotifySettingsRequest) (tgAssis
 
 	if err := TGAssistantStore.Save(); err != nil {
 		return tgAssistantNotifySettings{}, err
+	}
+	if current.RenewalCheckHour != previousCheckHour {
+		scheduleNextRenewalCheck()
+		scheduleNextSubscriptionReminderCheck()
 	}
 	appendTGAssistantHistory("notify.settings.set", current.NotifyAccountID, true, fmt.Sprintf("offline=%t renewal=%t debounce=%d hour=%d", current.EnableOffline, current.EnableRenewal, current.OfflineDebounceSec, current.RenewalCheckHour))
 

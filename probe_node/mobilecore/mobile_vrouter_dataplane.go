@@ -185,6 +185,10 @@ func (c *mobileVRouteNegotiatedConn) CarrierTransport() string {
 	return routewire.CarrierTransport(c.Conn)
 }
 
+func (c *mobileVRouteNegotiatedConn) CarrierRTTMS() int64 {
+	return routewire.CarrierRTTMS(c.Conn)
+}
+
 var mobileVRouteCarrierState = struct {
 	mu              sync.Mutex
 	items           map[string]*mobileVRouteCarrier

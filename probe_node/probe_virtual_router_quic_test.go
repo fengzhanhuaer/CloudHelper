@@ -97,6 +97,27 @@ func TestProbeVirtualRouterQUICCarrierAndPublicHTTP3(t *testing.T) {
 			t.Fatalf("QUIC carrier slot %d pong = %+v, %v", slot, frame, err)
 		}
 	}
+	reported := 0
+	for _, report := range snapshotProbeVirtualRouterRelayReports(time.Now().UTC().Format(time.RFC3339)) {
+		if report.RouteID != routeID {
+			continue
+		}
+		for _, session := range report.BridgeSessions {
+			reported++
+			if session.RTTMS <= 0 {
+				t.Errorf("server session %s has no measured RTT", session.SessionID)
+			}
+		}
+	}
+	if reported != routewire.DirectCarrierSlots {
+		t.Fatalf("reported QUIC sessions = %d", reported)
+	}
+	for slot, conn := range connections {
+		carrier, ok := conn.(interface{ CarrierRTTMS() int64 })
+		if !ok || carrier.CarrierRTTMS() <= 0 {
+			t.Errorf("client slot %d has no measured RTT", slot)
+		}
+	}
 	badConn, err := dial("invalid-key", routewire.CarrierAuto, 1)
 	if badConn != nil {
 		_ = badConn.Close()

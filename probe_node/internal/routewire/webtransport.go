@@ -70,9 +70,18 @@ func WebTransportRequest(r *http.Request) bool {
 	return r.TLS != nil && r.TLS.Version == tls.VersionTLS13 && r.Method == http.MethodConnect && r.Proto == "webtransport-h3"
 }
 
+type webTransportQUICConnKey struct{}
+
 func ConfigureWebTransportServer(server *webtransport.Server) {
 	server.ApplicationProtocols = []string{webTransportProto}
 	server.ReorderingTimeout = quicOpenTimeout
+	previous := server.H3.ConnContext
+	server.H3.ConnContext = func(ctx context.Context, conn *quic.Conn) context.Context {
+		if previous != nil {
+			ctx = previous(ctx, conn)
+		}
+		return context.WithValue(ctx, webTransportQUICConnKey{}, conn)
+	}
 	webtransport.ConfigureHTTP3Server(server.H3)
 }
 
@@ -91,6 +100,7 @@ func OpenWebTransport(ctx context.Context, endpoint string, request *http.Reques
 	quicConfig.EnableDatagrams = true
 	quicConfig.EnableStreamResetPartialDelivery = true
 	var stopTimeout func() bool
+	var quicConn *quic.Conn
 	dialer := &webtransport.Dialer{
 		TLSClientConfig:         tlsConfig,
 		QUICConfig:              quicConfig,
@@ -99,6 +109,7 @@ func OpenWebTransport(ctx context.Context, endpoint string, request *http.Reques
 		DialAddr: func(ctx context.Context, addr string, tlsConfig *tls.Config, quicConfig *quic.Config) (*quic.Conn, error) {
 			conn, err := dial(ctx, addr, tlsConfig, quicConfig)
 			if err == nil {
+				quicConn = conn
 				// Bound HTTP/3 response reads as well as the initial UDP dial.
 				stopTimeout = context.AfterFunc(ctx, func() { _ = conn.CloseWithError(0, "carrier open timed out") })
 			}
@@ -116,7 +127,7 @@ func OpenWebTransport(ctx context.Context, endpoint string, request *http.Reques
 		}
 		return nil, err
 	}
-	conn := &webTransportCarrier{session: session, dialer: dialer}
+	conn := &webTransportCarrier{session: session, dialer: dialer, quicConn: quicConn}
 	if session.SessionState().ApplicationProtocol != webTransportProto {
 		conn.Close()
 		return nil, errors.New("QUIC carrier protocol was not negotiated")
@@ -136,7 +147,8 @@ func AcceptWebTransport(w http.ResponseWriter, r *http.Request, server *webtrans
 	if err != nil {
 		return nil, err
 	}
-	conn := &webTransportCarrier{session: session}
+	quicConn, _ := r.Context().Value(webTransportQUICConnKey{}).(*quic.Conn)
+	conn := &webTransportCarrier{session: session, quicConn: quicConn}
 	if session.SessionState().ApplicationProtocol != webTransportProto {
 		conn.Close()
 		return nil, errors.New("QUIC carrier protocol was not negotiated")
@@ -180,13 +192,32 @@ func exchangeCarrierStreamMarker(ctx context.Context, stream *webtransport.Strea
 
 type webTransportCarrier struct {
 	*webtransport.Stream
-	session *webtransport.Session
-	dialer  *webtransport.Dialer
+	session  *webtransport.Session
+	dialer   *webtransport.Dialer
+	quicConn *quic.Conn
 }
 
 func (c *webTransportCarrier) LocalAddr() net.Addr      { return c.session.LocalAddr() }
 func (c *webTransportCarrier) RemoteAddr() net.Addr     { return c.session.RemoteAddr() }
 func (c *webTransportCarrier) CarrierTransport() string { return QUICTransport }
+
+func (c *webTransportCarrier) CarrierRTTMS() int64 {
+	if c.quicConn == nil {
+		return 0
+	}
+	rtt := c.quicConn.ConnectionStats().SmoothedRTT
+	if rtt <= 0 {
+		return 0
+	}
+	return max(1, rtt.Milliseconds())
+}
+
+func CarrierRTTMS(conn net.Conn) int64 {
+	if carrier, ok := conn.(interface{ CarrierRTTMS() int64 }); ok {
+		return carrier.CarrierRTTMS()
+	}
+	return 0
+}
 
 func (c *webTransportCarrier) Close() error {
 	err := c.session.CloseWithError(0, "")

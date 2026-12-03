@@ -16,8 +16,6 @@ import (
 	"time"
 )
 
-const subscriptionCheckInterval = 5 * time.Minute
-
 var subscriptionMu sync.Mutex
 var subscriptionCheckMu sync.Mutex
 
@@ -269,13 +267,17 @@ func subscriptionPeriodEnd(base time.Time, count int, unit string) (time.Time, e
 	if unit == "year" {
 		months *= 12
 	}
+	return addSubscriptionMonths(base, months), nil
+}
+
+func addSubscriptionMonths(base time.Time, months int) time.Time {
 	// Billing months clamp to the last day instead of skipping February.
 	first := time.Date(base.Year(), base.Month()+time.Month(months), 1, base.Hour(), base.Minute(), base.Second(), base.Nanosecond(), base.Location())
 	day := base.Day()
 	if last := first.AddDate(0, 1, -1).Day(); day > last {
 		day = last
 	}
-	return first.AddDate(0, 0, day-1), nil
+	return first.AddDate(0, 0, day-1)
 }
 
 func subscriptionDaysRemaining(due, now time.Time) int {
@@ -283,6 +285,21 @@ func subscriptionDaysRemaining(due, now time.Time) int {
 	dueDay := time.Date(due.Year(), due.Month(), due.Day(), 0, 0, 0, 0, time.UTC)
 	nowDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 	return int(dueDay.Sub(nowDay).Hours() / 24)
+}
+
+func expiryReminderDue(now, due, lastSent time.Time) bool {
+	if due.IsZero() {
+		return false
+	}
+	intervalDays := 1
+	if subscriptionDaysRemaining(due, now) > 14 {
+		firstDay := addSubscriptionMonths(due.In(now.Location()), -1)
+		if subscriptionDaysRemaining(firstDay, now) > 0 {
+			return false
+		}
+		intervalDays = 7
+	}
+	return lastSent.IsZero() || subscriptionDaysRemaining(now, lastSent.In(now.Location())) >= intervalDays
 }
 
 func mngSubscriptionsPageHandler(w http.ResponseWriter, r *http.Request) {
@@ -345,12 +362,17 @@ func mngSubscriptionsHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func initSubscriptionReminderEngine() {
-	scheduleSubscriptionReminderCheck(time.Now().Add(10 * time.Second))
+	scheduleNextSubscriptionReminderCheck()
+}
+
+func scheduleNextSubscriptionReminderCheck() {
+	hour := getTGAssistantNotifySettings().RenewalCheckHour
+	scheduleSubscriptionReminderCheck(nextDailyRunAt(hour, time.Now()))
 }
 
 func scheduleSubscriptionReminderCheck(at time.Time) {
 	scheduleGlobalTask("subscriptions.reminders", at, 2*time.Minute, func(ctx context.Context) {
-		defer scheduleSubscriptionReminderCheck(time.Now().Add(subscriptionCheckInterval))
+		defer scheduleNextSubscriptionReminderCheck()
 		botKey, chatID, accountID, ready := resolveNotifyBot()
 		if !ready {
 			return
@@ -390,7 +412,7 @@ func checkSubscriptionReminders(ctx context.Context, now time.Time, send func(co
 		index := (start + offset) % len(items)
 		snapshot := items[index]
 		subscriptionNextID = items[(index+1)%len(items)].ID
-		if !snapshot.Enabled || snapshot.DueAt.IsZero() || snapshot.LastReminderDay == day || subscriptionDaysRemaining(snapshot.DueAt, now) > 7 {
+		if !snapshot.Enabled || snapshot.LastReminderDay == day || !expiryReminderDue(now, snapshot.DueAt, snapshot.LastSentAt) {
 			continue
 		}
 		// A record could have been changed while another message was being sent.

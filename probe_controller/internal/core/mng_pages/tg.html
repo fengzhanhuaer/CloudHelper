@@ -1698,10 +1698,8 @@
         enable_renewal: false,
         offline_debounce_sec: 60,
         renewal_check_hour: 9,
-        renewal_thresholds: [7, 3, 1],
       };
       const authed = getLoggedInAccounts();
-      const thresholds = Array.isArray(settings.renewal_thresholds) ? settings.renewal_thresholds.join(' / ') : '7 / 3 / 1';
       const busy = state.notify.loading;
 
       const step1OK = !!(ov && ov.account_authorized);
@@ -1753,10 +1751,10 @@
                 <label class="switch">
                   <input id="notify-enable-renewal" type="checkbox" ${settings.enable_renewal ? 'checked' : ''} ${busy ? 'disabled' : ''}>
                   <span class="switch-track"></span>
-                  <span>订阅续费提醒</span>
+                  <span>探针续费提醒</span>
                 </label>
               </div>
-              <div class="field-hint">续费提醒阈值：到期前 ${escapeHTML(thresholds)} 天。</div>
+              <div class="field-hint">到期前一个月每周提醒，最后两周每天提醒，过期后提醒一次。</div>
             </div>
             <div class="field">
               <label class="field-label" for="notify-debounce">掉线防抖时间（秒）</label>
@@ -1766,7 +1764,7 @@
             <div class="field">
               <label class="field-label" for="notify-check-hour">每日续费检查时间（0–23 点）</label>
               <input id="notify-check-hour" class="input mono" type="number" min="0" max="23" value="${escapeHTML(String(settings.renewal_check_hour ?? 9))}" ${busy ? 'disabled' : ''}>
-              <div class="field-hint">按主控服务器本地时区每日定点检查即将到期的订阅。</div>
+              <div class="field-hint">按主控服务器本地时区，每天定点检查订阅和探针的到期时间。</div>
             </div>
           </div>
           <div class="section-group">

@@ -1173,6 +1173,10 @@ func (c *probeVirtualRouterNegotiatedConn) CarrierTransport() string {
 	return routewire.CarrierTransport(c.Conn)
 }
 
+func (c *probeVirtualRouterNegotiatedConn) CarrierRTTMS() int64 {
+	return routewire.CarrierRTTMS(c.Conn)
+}
+
 func currentProbeVirtualRouterCarrierTransport(rt *probeVirtualRouterRuntime) string {
 	link := currentProbeVirtualRouterPhysicalCarrier(rt)
 	if link != nil {
