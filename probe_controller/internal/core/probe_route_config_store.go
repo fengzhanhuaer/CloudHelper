@@ -18,12 +18,13 @@ type probeRouteConfigStore struct {
 }
 
 type probeRouteConfigStoreData struct {
-	DNSUpstreams        probeDNSUpstreams               `json:"dns_upstreams"`
-	VirtualRouter       probeVirtualRouterConfig        `json:"virtual_router,omitempty"`
-	VirtualRouterFakeIP probeVirtualRouterFakeIPLibrary `json:"virtual_router_fake_ip,omitempty"`
-	SpecialExitLibrary  probeSpecialExitLibrary         `json:"special_exit_library,omitempty"`
-	SpecialExits        []probeSpecialExitConfig        `json:"special_exits,omitempty"`
-	DoH                 probeControllerDoHConfig        `json:"doh,omitempty"`
+	DNSUpstreams                probeDNSUpstreams               `json:"dns_upstreams"`
+	VirtualRouter               probeVirtualRouterConfig        `json:"virtual_router,omitempty"`
+	VirtualRouterFakeIP         probeVirtualRouterFakeIPLibrary `json:"virtual_router_fake_ip,omitempty"`
+	SpecialExitLibrary          probeSpecialExitLibrary         `json:"special_exit_library,omitempty"`
+	SpecialExits                []probeSpecialExitConfig        `json:"special_exits,omitempty"`
+	DoH                         probeControllerDoHConfig        `json:"doh,omitempty"`
+	TopologyMatrixHiddenNodeIDs []string                        `json:"topology_matrix_hidden_node_ids,omitempty"`
 }
 
 var ProbeRouteConfigStore *probeRouteConfigStore
@@ -64,6 +65,7 @@ func initProbeRouteConfigStore() {
 			ProbeRouteConfigStore.data.SpecialExitLibrary = library
 			ProbeRouteConfigStore.data.SpecialExits = normalizeProbeSpecialExitConfigs(raw.SpecialExits)
 			ProbeRouteConfigStore.data.DoH = normalizeProbeControllerDoHConfig(raw.DoH)
+			ProbeRouteConfigStore.data.TopologyMatrixHiddenNodeIDs = raw.TopologyMatrixHiddenNodeIDs
 			var storedFields map[string]json.RawMessage
 			if mapErr := json.Unmarshal(content, &storedFields); mapErr == nil {
 				if _, hadLegacyLinuxRouters := storedFields["linux_routers"]; hadLegacyLinuxRouters {
@@ -105,6 +107,10 @@ func (s *probeRouteConfigStore) SaveWithoutAutoBackup() error {
 }
 
 func (s *probeRouteConfigStore) update(mutator func(*probeRouteConfigStoreData) error) error {
+	return s.updateWithBackup(mutator, true)
+}
+
+func (s *probeRouteConfigStore) updateWithBackup(mutator func(*probeRouteConfigStoreData) error, triggerBackup bool) error {
 	s.persistMu.Lock()
 	s.mu.Lock()
 	current, err := json.Marshal(s.data)
@@ -139,7 +145,9 @@ func (s *probeRouteConfigStore) update(mutator func(*probeRouteConfigStoreData) 
 	s.data = working
 	s.mu.Unlock()
 	s.persistMu.Unlock()
-	triggerAutoBackupControllerDataAsync("probe_route_config_store_save")
+	if triggerBackup {
+		triggerAutoBackupControllerDataAsync("probe_route_config_store_save")
+	}
 	return nil
 }
 

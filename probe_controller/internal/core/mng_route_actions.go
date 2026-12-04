@@ -22,6 +22,7 @@ func getMngProbeVirtualRouterConfig(includeFakeIPLibrary bool) (map[string]inter
 	ensureProbeVirtualRouterStoredAuthFields()
 	ProbeRouteConfigStore.mu.RLock()
 	config := normalizeProbeVirtualRouterConfig(ProbeRouteConfigStore.data.VirtualRouter)
+	hiddenNodeIDs := append([]string{}, ProbeRouteConfigStore.data.TopologyMatrixHiddenNodeIDs...)
 	if includeFakeIPLibrary {
 		config.FakeIPLibrary = normalizeProbeVirtualRouterFakeIPLibrary(ProbeRouteConfigStore.data.VirtualRouterFakeIP)
 	}
@@ -39,10 +40,11 @@ func getMngProbeVirtualRouterConfig(includeFakeIPLibrary bool) (map[string]inter
 		}
 	}
 	return map[string]interface{}{
-		"item":       item,
-		"node_ids":   listProbeVirtualRouterKnownNodeIDs(),
-		"pool_size":  probeVirtualRouterProbeIPPoolSize,
-		"cf_domains": cfDomains,
+		"item":                            item,
+		"node_ids":                        listProbeVirtualRouterKnownNodeIDs(),
+		"pool_size":                       probeVirtualRouterProbeIPPoolSize,
+		"cf_domains":                      cfDomains,
+		"topology_matrix_hidden_node_ids": hiddenNodeIDs,
 	}, nil
 }
 

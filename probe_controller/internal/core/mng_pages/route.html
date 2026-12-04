@@ -525,7 +525,7 @@
       dohQueryStatus: '',
       dohRefreshTimer: 0,
       virtualRouterRuleNodeFilterID: '',
-      virtualRouterHiddenTopologyNodes: loadHiddenTopologyNodes(),
+      virtualRouterHiddenTopologyNodes: new Set(),
       virtualRouterStatusNodeFilterID: '',
       virtualRouterTopologyView: 'list',
       virtualRouterStatusView: 'list',
@@ -687,6 +687,7 @@
 
     async function loadVirtualRouter(silent) {
       const requestedTab = state.activeTab;
+      const previousSelection = state.virtualRouterHiddenTopologyNodes;
       const path = requestedTab === 'fake-ip'
         ? '/mng/api/route/virtual_router'
         : '/mng/api/route/virtual_router?omit_fake_ip_library=1';
@@ -702,6 +703,10 @@
       };
       state.virtualRouterNodeIDs = Array.isArray(payload.node_ids) ? payload.node_ids.map((v) => String(v || '').trim()).filter(Boolean) : [];
       state.virtualRouterCFDomains = Array.isArray(payload.cf_domains) ? payload.cf_domains : [];
+      if (requestedTab === 'topology' && state.virtualRouterHiddenTopologyNodes === previousSelection &&
+          !document.getElementById('vr-topology-probes').disabled) {
+        state.virtualRouterHiddenTopologyNodes = new Set(payload.topology_matrix_hidden_node_ids || []);
+      }
       if (state.activeTab === 'topology') renderVirtualRouter();
       if (state.activeTab === 'fake-ip') renderFakeIPLibrary();
       if (!silent) setStatus('拓扑规则已刷新', 'ok');
@@ -1520,21 +1525,23 @@
       </table>`;
     }
 
-    function loadHiddenTopologyNodes() {
+    async function saveHiddenTopologyNodes(ids) {
+      const fieldset = document.getElementById('vr-topology-probes');
+      fieldset.disabled = true;
       try {
-        const ids = JSON.parse(localStorage.getItem('cloudhelper.route.hiddenTopologyNodes'));
-        if (Array.isArray(ids)) return new Set(ids.map(normalizeNodeID).filter(Boolean));
-      } catch {
-        // Browser storage can be unavailable or contain an old invalid value.
-      }
-      return new Set();
-    }
-
-    function saveHiddenTopologyNodes() {
-      try {
-        localStorage.setItem('cloudhelper.route.hiddenTopologyNodes', JSON.stringify([...state.virtualRouterHiddenTopologyNodes]));
-      } catch {
-        // Keep the selections usable for the current page.
+        const payload = await requestJSON('/mng/api/route/virtual_router/topology_matrix', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ hidden_node_ids: [...ids] }),
+        });
+        state.virtualRouterHiddenTopologyNodes = new Set(payload.hidden_node_ids);
+        setStatus('矩阵探针已保存', 'ok');
+      } catch (error) {
+        setStatus(`保存矩阵探针失败：${error.message}`, 'err');
+      } finally {
+        fieldset.disabled = false;
+        renderVirtualRouterTopologyProbeList();
+        renderVirtualRouterTopologyMatrix(state.virtualRouter.topology_rules || []);
       }
     }
 
@@ -2474,20 +2481,16 @@
       document.getElementById('vr-topology-matrix').addEventListener('change', updateVirtualRouterMatrixRule);
       document.getElementById('vr-topology-probe-list').addEventListener('change', (event) => {
         const checkbox = event.target;
-        if (checkbox.checked) state.virtualRouterHiddenTopologyNodes.delete(checkbox.value);
-        else state.virtualRouterHiddenTopologyNodes.add(checkbox.value);
-        saveHiddenTopologyNodes();
-        renderVirtualRouterTopologyMatrix(state.virtualRouter.topology_rules || []);
+        const ids = new Set(state.virtualRouterHiddenTopologyNodes);
+        if (checkbox.checked) ids.delete(checkbox.value);
+        else ids.add(checkbox.value);
+        saveHiddenTopologyNodes(ids);
       });
       document.getElementById('btn-vr-probes-all').addEventListener('click', () => {
-        state.virtualRouterHiddenTopologyNodes.clear();
-        saveHiddenTopologyNodes();
-        renderVirtualRouter();
+        saveHiddenTopologyNodes([]);
       });
       document.getElementById('btn-vr-probes-none').addEventListener('click', () => {
-        state.virtualRouterHiddenTopologyNodes = new Set(virtualRouterSpeedNodeIDs());
-        saveHiddenTopologyNodes();
-        renderVirtualRouter();
+        saveHiddenTopologyNodes(virtualRouterSpeedNodeIDs());
       });
       document.getElementById('vr-rule-node-filter').addEventListener('change', (event) => {
         state.virtualRouterRuleNodeFilterID = normalizeNodeID(event.target.value);
