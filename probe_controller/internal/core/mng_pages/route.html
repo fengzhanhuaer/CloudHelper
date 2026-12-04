@@ -525,7 +525,7 @@
       dohQueryStatus: '',
       dohRefreshTimer: 0,
       virtualRouterRuleNodeFilterID: '',
-      virtualRouterHiddenTopologyNodes: new Set(),
+      virtualRouterHiddenTopologyNodes: loadHiddenTopologyNodes(),
       virtualRouterStatusNodeFilterID: '',
       virtualRouterTopologyView: 'list',
       virtualRouterStatusView: 'list',
@@ -1497,12 +1497,12 @@
       return `${normalizeNodeID(from)}:${normalizeNodeID(to)}`;
     }
 
-    function renderVirtualRouterMatrix(container, ids, items, filter, renderCell, emptyMessage = '至少需要两个探针。') {
-      if (ids.length < 2) {
+    function renderVirtualRouterMatrix(container, { rows, columns }, items, filter, renderCell, emptyMessage = '至少需要两个探针。') {
+      if (rows.length < 2 || columns.length < 2) {
         container.innerHTML = `<div class="small muted route-matrix-empty">${escapeHTML(emptyMessage)}</div>`;
         return;
       }
-      const labels = new Map(ids.map((id) => [id, escapeHTML(nodeLabel(id))]));
+      const labels = new Map(rows.map((id) => [id, escapeHTML(nodeLabel(id))]));
       const pairs = new Map();
       items.forEach((item, idx) => {
         const key = virtualRouterPairKey(item.from_node_id, item.to_node_id);
@@ -1510,14 +1510,32 @@
         pairs.get(key).push({ item, idx });
       });
       container.innerHTML = `<table class="route-matrix">
-        <thead><tr><th scope="col">主动端 → 监听端</th>${ids.map((id) => `<th scope="col">${labels.get(id)}</th>`).join('')}</tr></thead>
-        <tbody>${ids.map((from) => `<tr><th scope="row">${labels.get(from)}</th>${ids.map((to) => {
+        <thead><tr><th scope="col">主动端 → 监听端</th>${columns.map((id) => `<th scope="col">${labels.get(id)}</th>`).join('')}</tr></thead>
+        <tbody>${rows.map((from) => `<tr><th scope="row">${labels.get(from)}</th>${columns.map((to) => {
           const content = from === to || (filter && from !== filter && to !== filter)
             ? '<span class="muted">—</span>'
             : renderCell(pairs.get(virtualRouterPairKey(from, to)) || [], from, to);
           return `<td>${content}</td>`;
         }).join('')}</tr>`).join('')}</tbody>
       </table>`;
+    }
+
+    function loadHiddenTopologyNodes() {
+      try {
+        const ids = JSON.parse(localStorage.getItem('cloudhelper.route.hiddenTopologyNodes'));
+        if (Array.isArray(ids)) return new Set(ids.map(normalizeNodeID).filter(Boolean));
+      } catch {
+        // Browser storage can be unavailable or contain an old invalid value.
+      }
+      return new Set();
+    }
+
+    function saveHiddenTopologyNodes() {
+      try {
+        localStorage.setItem('cloudhelper.route.hiddenTopologyNodes', JSON.stringify([...state.virtualRouterHiddenTopologyNodes]));
+      } catch {
+        // Keep the selections usable for the current page.
+      }
     }
 
     function renderVirtualRouterTopologyProbeList() {
@@ -1530,7 +1548,7 @@
     function renderVirtualRouterTopologyMatrix(rules) {
       const container = document.getElementById('vr-topology-matrix');
       const ids = virtualRouterSpeedNodeIDs().filter((id) => !state.virtualRouterHiddenTopologyNodes.has(id));
-      renderVirtualRouterMatrix(container, ids, rules, '', (entries, from, to) => {
+      renderVirtualRouterMatrix(container, { rows: ids, columns: ids }, rules, '', (entries, from, to) => {
         const pairLabel = `${nodeLabel(from)} → ${nodeLabel(to)}`;
         const cells = entries.length ? entries : [{ item: null, idx: -1 }];
         return cells.map(({ item, idx }, n) => {
@@ -1975,24 +1993,27 @@
       `;
     }
 
-    function virtualRouterStatusMatrixNodeIDs(items) {
+    function virtualRouterStatusMatrixAxes(items) {
       const ids = virtualRouterSpeedNodeIDs();
-      const peers = new Map(ids.map((id) => [id, new Set()]));
+      const outgoing = new Map(ids.map((id) => [id, new Set()]));
+      const incoming = new Map(ids.map((id) => [id, new Set()]));
       for (const item of items) {
         if (item.enabled === false || !item.from?.online || !item.to?.online ||
             (item.from.status !== 'connected' && item.to.status !== 'connected')) continue;
         const from = normalizeNodeID(item.from_node_id);
         const to = normalizeNodeID(item.to_node_id);
-        if (from === to || !peers.has(from) || !peers.has(to)) continue;
-        peers.get(from).add(to);
-        peers.get(to).add(from);
+        if (from === to || !outgoing.has(from) || !incoming.has(to)) continue;
+        outgoing.get(from).add(to);
+        incoming.get(to).add(from);
       }
-      return ids.sort((a, b) => peers.get(b).size - peers.get(a).size || Number(a) - Number(b));
+      const byPeerCount = (peers) =>
+        [...ids].sort((a, b) => peers.get(b).size - peers.get(a).size || Number(a) - Number(b));
+      return { rows: byPeerCount(outgoing), columns: byPeerCount(incoming) };
     }
 
     function renderVirtualRouterStatusMatrix(items, filter) {
       const container = document.getElementById('vr-status-matrix');
-      renderVirtualRouterMatrix(container, virtualRouterStatusMatrixNodeIDs(items), items, filter, (entries) => {
+      renderVirtualRouterMatrix(container, virtualRouterStatusMatrixAxes(items), items, filter, (entries) => {
         if (!entries.length) return '<span class="muted">不连接</span>';
         return entries.map(({ item }) => {
           const endpoints = item.enabled === false ? [] : [item.from, item.to].filter((side) => side && side.online);
@@ -2455,14 +2476,17 @@
         const checkbox = event.target;
         if (checkbox.checked) state.virtualRouterHiddenTopologyNodes.delete(checkbox.value);
         else state.virtualRouterHiddenTopologyNodes.add(checkbox.value);
+        saveHiddenTopologyNodes();
         renderVirtualRouterTopologyMatrix(state.virtualRouter.topology_rules || []);
       });
       document.getElementById('btn-vr-probes-all').addEventListener('click', () => {
         state.virtualRouterHiddenTopologyNodes.clear();
+        saveHiddenTopologyNodes();
         renderVirtualRouter();
       });
       document.getElementById('btn-vr-probes-none').addEventListener('click', () => {
         state.virtualRouterHiddenTopologyNodes = new Set(virtualRouterSpeedNodeIDs());
+        saveHiddenTopologyNodes();
         renderVirtualRouter();
       });
       document.getElementById('vr-rule-node-filter').addEventListener('change', (event) => {
