@@ -88,8 +88,10 @@ manifest = {key: value for key, value in report.items()
             if key not in ('stock_runtime_abi', 'additional_runtime_abi', 'third_party_notices')}
 if 'third_party_notices' in report:
     # Keep notices in the offline archive within the existing tar member list.
-    notices = report['third_party_notices'].encode('utf-8')
-    manifest['third_party_notices_gzip_base64'] = base64.b64encode(gzip.compress(notices, mtime=0)).decode('ascii')
+    notices = io.BytesIO()
+    with gzip.GzipFile(fileobj=notices, mode='wb', mtime=0) as compressed:
+        compressed.write(report['third_party_notices'].encode('utf-8'))
+    manifest['third_party_notices_gzip_base64'] = base64.b64encode(notices.getvalue()).decode('ascii')
 # The installed upgrade worker reads this member into an 8 KiB buffer.
 # The adjacent release report can grow independently.
 data['manifest.json'] = (json.dumps(manifest, separators=(',', ':')) + '\n').encode('utf-8')
