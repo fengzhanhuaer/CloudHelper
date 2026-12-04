@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Package only router runtime assets; never compile the operating system."""
 import argparse
-import base64
-import gzip
 import hashlib
 import io
 import json
@@ -64,39 +62,42 @@ if validation.get('httpd_bridge_sha256')!=hashlib.sha256(data['payload/httpd-bri
 for name in ('install.sh', 'payload/service'):
     if b'\r' in data[name]:
         raise SystemExit('Shell asset must use LF: ' + name)
+notices = ''
+if 'payload/quic-carrier' in data:
+    notices = (helper_path.parent / 'quic-carrier-notices.txt').read_text(encoding='utf-8')
+    # Older upgraders accept a fixed list of tar members. Keep readable
+    # notices with the offline bundle as comments in its existing installer.
+    data['install.sh'] += ('\n# Third-party notices for the bundled QUIC carrier\n' +
+                           ''.join('# ' + line + '\n' for line in notices.splitlines())).encode('utf-8')
 checksums = ''.join(hashlib.sha256(body).hexdigest() + ' ' + name + '\n'
                     for name, body in sorted(data.items()) if name.startswith('payload/'))
 release = hashlib.sha256(b''.join(name.encode() + b'\0' + body for name, body in sorted(data.items()))).hexdigest()[:16]
 data['checksums'] = checksums.encode()
 data['release-id'] = (release + '\n').encode()
+manifest = {
+    'version': validation['version'],
+    'device_profile': args.profile,
+    'files': {name: {'bytes': len(body), 'sha256': hashlib.sha256(body).hexdigest()} for name, body in data.items()},
+}
+manifest_bytes = (json.dumps(manifest, separators=(',', ':')) + '\n').encode('utf-8')
+# Installed upgraders/older releases use a bounded 8 KiB reader.
+if len(manifest_bytes) > 8192:
+    raise SystemExit('Package manifest exceeds the 8192-byte online-upgrade limit')
 report = {
+    **manifest,
     'product': 'asus_56uv2' if args.profile=='ax56uv2' else 'asus_be86u',
-    'device_profile':args.profile,'release_id': release, 'deployment': 'stock-asuswrt-jffs',
-    'version':validation['version'],
+    'release_id': release, 'deployment': 'stock-asuswrt-jffs',
     'language': 'C', 'transport': 'TCP/TLS and QUIC (HTTP/3)' if 'payload/quic-carrier' in data else 'TCP/TLS',
     'management': 'stock ASUS authenticated menu and management port',
     'boot_persistence': ('automatic on verified 39125_koolcenter startup hooks; manual SSH bootstrap on official 39436' if args.profile=='be86u' else
         'automatic on verified 49559_koolshare or CloudHelper minimal JFFS-start firmware; manual SSH bootstrap on unmodified stock firmware'),
     'stock_runtime_abi': validation,
     'additional_runtime_abi':extra_validation,
-    'files': {name: {'bytes': len(body), 'sha256': hashlib.sha256(body).hexdigest()} for name, body in data.items()},
     'uncompressed_bytes': sum(map(len, data.values())),
 }
-if 'payload/quic-carrier' in data:
-    report['third_party_notices'] = (helper_path.parent / 'quic-carrier-notices.txt').read_text(encoding='utf-8')
-manifest = {key: value for key, value in report.items()
-            if key not in ('stock_runtime_abi', 'additional_runtime_abi', 'third_party_notices')}
-if 'third_party_notices' in report:
-    # Keep notices in the offline archive within the existing tar member list.
-    notices = io.BytesIO()
-    with gzip.GzipFile(fileobj=notices, mode='wb', mtime=0) as compressed:
-        compressed.write(report['third_party_notices'].encode('utf-8'))
-    manifest['third_party_notices_gzip_base64'] = base64.b64encode(notices.getvalue()).decode('ascii')
-# The installed upgrade worker reads this member into an 8 KiB buffer.
-# The adjacent release report can grow independently.
-data['manifest.json'] = (json.dumps(manifest, separators=(',', ':')) + '\n').encode('utf-8')
-if len(data['manifest.json']) > 8192:
-    raise SystemExit('Package manifest exceeds the 8192-byte online-upgrade limit')
+if notices:
+    report['third_party_notices'] = notices
+data['manifest.json'] = manifest_bytes
 out = root / 'artifacts/jffs'
 out.mkdir(parents=True, exist_ok=True)
 target = out / ('cloudhelper-asus'+('56uv2' if args.profile=='ax56uv2' else 'be86u')+'-jffs.tar.gz')
