@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Package only router runtime assets; never compile the operating system."""
-import hashlib
 import argparse
+import base64
+import gzip
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -82,7 +84,17 @@ report = {
 }
 if 'payload/quic-carrier' in data:
     report['third_party_notices'] = (helper_path.parent / 'quic-carrier-notices.txt').read_text(encoding='utf-8')
-data['manifest.json'] = (json.dumps(report, indent=2) + '\n').encode()
+manifest = {key: value for key, value in report.items()
+            if key not in ('stock_runtime_abi', 'additional_runtime_abi', 'third_party_notices')}
+if 'third_party_notices' in report:
+    # Keep notices in the offline archive within the existing tar member list.
+    notices = report['third_party_notices'].encode('utf-8')
+    manifest['third_party_notices_gzip_base64'] = base64.b64encode(gzip.compress(notices, mtime=0)).decode('ascii')
+# The installed upgrade worker reads this member into an 8 KiB buffer.
+# The adjacent release report can grow independently.
+data['manifest.json'] = (json.dumps(manifest, separators=(',', ':')) + '\n').encode('utf-8')
+if len(data['manifest.json']) > 8192:
+    raise SystemExit('Package manifest exceeds the 8192-byte online-upgrade limit')
 out = root / 'artifacts/jffs'
 out.mkdir(parents=True, exist_ok=True)
 target = out / ('cloudhelper-asus'+('56uv2' if args.profile=='ax56uv2' else 'be86u')+'-jffs.tar.gz')
