@@ -585,7 +585,9 @@ func relayProbeVirtualRouterExitTCP(inbound net.Conn, localAddress tcpip.Address
 	}
 	log.Printf("probe virtual router fake ip tcp exit open ok: target=%s remote=%s", target.Address(), outbound.RemoteAddr())
 	recordProbeVirtualRouterFakeIPExitHit(entry.Domain)
-	relayProbeVirtualRouterExitTCPConns(inbound, outbound)
+	traffic := trackProbeExitTraffic(target, outbound.RemoteAddr())
+	defer probeExitTraffic.close(traffic)
+	relayProbeVirtualRouterExitTCPConns(inbound, outbound, traffic)
 }
 
 func (n *probeVirtualRouterExitNetstack) handleUDPForwarder(req *udp.ForwarderRequest) {
@@ -621,7 +623,9 @@ func relayProbeVirtualRouterExitUDP(inbound *gonet.UDPConn, localAddress tcpip.A
 	}
 	log.Printf("probe virtual router fake ip udp exit open ok: target=%s remote=%s", target.Address(), outbound.RemoteAddr())
 	recordProbeVirtualRouterFakeIPExitHit(entry.Domain)
-	relayProbeVirtualRouterExitUDPConns(inbound, outbound)
+	traffic := trackProbeExitTraffic(target, outbound.RemoteAddr())
+	defer probeExitTraffic.close(traffic)
+	relayProbeVirtualRouterExitUDPConns(inbound, outbound, traffic)
 }
 
 func probeVirtualRouterFakeIPTargetsFromTransportID(addr tcpip.Address, port uint16) ([]string, probeVirtualRouterFakeIPEntry, error) {
@@ -994,21 +998,28 @@ func probeVirtualRouterExitIPCandidates(ips []string) []string {
 
 var probeVirtualRouterExitActiveTCPRelays atomic.Int64
 
-func relayProbeVirtualRouterExitTCPConns(inbound net.Conn, outbound net.Conn) {
+func relayProbeVirtualRouterExitTCPConns(inbound net.Conn, outbound net.Conn, traffic *probeExitTrafficEntry) {
 	probeVirtualRouterExitActiveTCPRelays.Add(1)
 	defer probeVirtualRouterExitActiveTCPRelays.Add(-1)
 	defer inbound.Close()
 	defer outbound.Close()
 	done := make(chan error, 2)
+	var up, down *atomic.Uint64
+	if traffic != nil {
+		up, down = &traffic.up, &traffic.down
+	}
 	go func() {
-		done <- pipeProbeVirtualRouterExitConnHalf(outbound, inbound)
+		done <- pipeProbeVirtualRouterExitConnHalf(outbound, inbound, up)
 	}()
 	go func() {
-		done <- pipeProbeVirtualRouterExitConnHalf(inbound, outbound)
+		done <- pipeProbeVirtualRouterExitConnHalf(inbound, outbound, down)
 	}()
 	// io.CopyBuffer returns nil on EOF. Any error requires a full close to
 	// interrupt the other direction, which may still be blocked on a read.
 	if <-done != nil {
+		_ = inbound.Close()
+		_ = outbound.Close()
+		<-done
 		return
 	}
 	secondErr := <-done
@@ -1017,9 +1028,13 @@ func relayProbeVirtualRouterExitTCPConns(inbound net.Conn, outbound net.Conn) {
 	}
 }
 
-func pipeProbeVirtualRouterExitConnHalf(dst net.Conn, src net.Conn) error {
+func pipeProbeVirtualRouterExitConnHalf(dst net.Conn, src net.Conn, counter *atomic.Uint64) error {
 	buf := make([]byte, probeVirtualRouterExitTCPRelayCopyBufferBytes)
-	_, err := io.CopyBuffer(dst, src, buf)
+	writer := io.Writer(dst)
+	if counter != nil {
+		writer = probeExitTrafficWriter{Writer: dst, counter: counter}
+	}
+	_, err := io.CopyBuffer(writer, src, buf)
 	if err != nil {
 		return err
 	}
@@ -1048,12 +1063,15 @@ func shutdownProbeVirtualRouterExitConnRead(conn net.Conn) {
 	}
 }
 
-func relayProbeVirtualRouterExitUDPConns(inbound *gonet.UDPConn, outbound net.Conn) {
-	defer inbound.Close()
-	defer outbound.Close()
+func relayProbeVirtualRouterExitUDPConns(inbound *gonet.UDPConn, outbound net.Conn, traffic *probeExitTrafficEntry) {
 	done := make(chan struct{}, 2)
+	up, down := io.Writer(outbound), io.Writer(inbound)
+	if traffic != nil {
+		up = probeExitTrafficWriter{Writer: outbound, counter: &traffic.up}
+		down = probeExitTrafficWriter{Writer: inbound, counter: &traffic.down}
+	}
 	go func() {
-		_, _ = io.Copy(outbound, inbound)
+		_, _ = io.Copy(up, inbound)
 		done <- struct{}{}
 	}()
 	go func() {
@@ -1062,7 +1080,7 @@ func relayProbeVirtualRouterExitUDPConns(inbound *gonet.UDPConn, outbound net.Co
 			_ = outbound.SetReadDeadline(time.Now().Add(probeVirtualRouterExitUDPIdleTimeout))
 			n, err := outbound.Read(buf)
 			if n > 0 {
-				_, _ = inbound.Write(buf[:n])
+				_, _ = down.Write(buf[:n])
 			}
 			if err != nil {
 				done <- struct{}{}
@@ -1070,6 +1088,9 @@ func relayProbeVirtualRouterExitUDPConns(inbound *gonet.UDPConn, outbound net.Co
 			}
 		}
 	}()
+	<-done
+	_ = inbound.Close()
+	_ = outbound.Close()
 	<-done
 }
 

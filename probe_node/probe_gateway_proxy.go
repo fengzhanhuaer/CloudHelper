@@ -286,7 +286,7 @@ func relayProbeGatewayTCP(inbound net.Conn, addr tcpip.Address, port uint16) {
 		return
 	}
 	defer closeProbeGatewayConn(inbound)
-	relayProbeVirtualRouterExitTCPConns(inbound, out)
+	relayProbeVirtualRouterExitTCPConns(inbound, out, nil)
 }
 func relayProbeGatewayUDP(inbound *gonet.UDPConn, addr tcpip.Address, port uint16) {
 	defer inbound.Close()
@@ -299,7 +299,7 @@ func relayProbeGatewayUDP(inbound *gonet.UDPConn, addr tcpip.Address, port uint1
 		return
 	}
 	defer closeProbeGatewayConn(inbound)
-	relayProbeVirtualRouterExitUDPConns(inbound, out)
+	relayProbeVirtualRouterExitUDPConns(inbound, out, nil)
 }
 
 func isProbeGatewayPublishedRuleID(id string) bool {

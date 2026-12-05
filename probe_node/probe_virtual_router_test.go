@@ -4553,7 +4553,7 @@ func TestProbeVirtualRouterFakeIPExitPipeUsesHalfClose(t *testing.T) {
 	src := &probeVirtualRouterHalfCloseTestConn{readErr: io.EOF}
 	dst := &probeVirtualRouterHalfCloseTestConn{}
 
-	if err := pipeProbeVirtualRouterExitConnHalf(dst, src); err != nil {
+	if err := pipeProbeVirtualRouterExitConnHalf(dst, src, nil); err != nil {
 		t.Fatalf("pipe half returned error: %v", err)
 	}
 	if dst.closeWriteCalls != 1 {
