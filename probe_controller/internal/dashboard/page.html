@@ -849,10 +849,9 @@
             padding: 2px 0;
         }
 
-        /* Traffic Dual Boxes */
         .traffic-grid {
             display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr));
             gap: 8px;
         }
         .traffic-box {
@@ -2358,23 +2357,22 @@
                     + '<div class="empty-hint">等待探针上报硬件出口流量</div>'
                     + '</div>';
             }
-            const bytes = (v) => Math.max(0, Number(v) || 0);
-            const totalRX = bytes(traffic.total_rx_bytes);
-            const totalTX = bytes(traffic.total_tx_bytes);
-            const monthRX = bytes(traffic.month_rx_bytes);
-            const monthTX = bytes(traffic.month_tx_bytes);
+            const renderBox = (label, detail, rxBytes, txBytes, available = true) => {
+                const rx = Math.max(0, Number(rxBytes) || 0);
+                const tx = Math.max(0, Number(txBytes) || 0);
+                return '<div class="traffic-box">'
+                    + '<div class="traffic-label"><span>' + label + '</span><span class="mono">' + detail + '</span></div>'
+                    + (available
+                        ? '<div class="traffic-total mono">' + formatTrafficBytes(rx + tx) + '</div>'
+                            + '<div class="traffic-io mono"><span class="traffic-rx">↓' + formatTrafficBytes(rx) + '</span><span class="traffic-tx">↑' + formatTrafficBytes(tx) + '</span></div>'
+                        : '<div class="traffic-io">暂无采样</div>')
+                    + '</div>';
+            };
             return '<div class="section-box" title="仅统计启用中的硬件出口接口；累计从首次采样起计算">'
                 + '<div class="traffic-grid">'
-                + '<div class="traffic-box">'
-                + '<div class="traffic-label"><span>本月流量</span><span class="mono">每月 ' + (Number(traffic.monthly_start_day) || 1) + ' 日</span></div>'
-                + '<div class="traffic-total mono">' + formatTrafficBytes(monthRX + monthTX) + '</div>'
-                + '<div class="traffic-io mono"><span class="traffic-rx">↓' + formatTrafficBytes(monthRX) + '</span><span class="traffic-tx">↑' + formatTrafficBytes(monthTX) + '</span></div>'
-                + '</div>'
-                + '<div class="traffic-box">'
-                + '<div class="traffic-label"><span>累计流量</span><span class="mono">总计</span></div>'
-                + '<div class="traffic-total mono">' + formatTrafficBytes(totalRX + totalTX) + '</div>'
-                + '<div class="traffic-io mono"><span class="traffic-rx">↓' + formatTrafficBytes(totalRX) + '</span><span class="traffic-tx">↑' + formatTrafficBytes(totalTX) + '</span></div>'
-                + '</div>'
+                + renderBox('今日流量', 'UTC', traffic.day_rx_bytes, traffic.day_tx_bytes, traffic.day_available === true)
+                + renderBox('本月流量', '每月 ' + (Number(traffic.monthly_start_day) || 1) + ' 日', traffic.month_rx_bytes, traffic.month_tx_bytes)
+                + renderBox('累计流量', '总计', traffic.total_rx_bytes, traffic.total_tx_bytes)
                 + '</div>'
                 + '<div class="traffic-foot mono"><span>周期起始: ' + escapeHTML(traffic.period_start || '-') + ' UTC</span><span title="' + escapeHTML(formatDateTime(traffic.updated_at)) + '">更新: ' + escapeHTML(formatRelativeTime(traffic.updated_at)) + '</span></div>'
                 + '</div>';

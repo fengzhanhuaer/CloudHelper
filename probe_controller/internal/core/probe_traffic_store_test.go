@@ -27,6 +27,9 @@ func TestAccumulateProbeTrafficFromReport(t *testing.T) {
 	if usage.MonthRXBytes != 500 || usage.MonthTXBytes != 700 || usage.PeriodStart != "2026-10-01" {
 		t.Fatalf("monthly usage=%+v, want RX=500 TX=700 from 2026-10-01", usage)
 	}
+	if !usage.DayAvailable || usage.DayRXBytes != 500 || usage.DayTXBytes != 700 {
+		t.Fatalf("daily usage=%+v, want RX=500 TX=700", usage)
+	}
 
 	if err := accumulateProbeTrafficFromReport("7", 50, 90, "2026-10-13T00:02:00Z"); err != nil {
 		t.Fatalf("save reset counter: %v", err)
@@ -37,6 +40,40 @@ func TestAccumulateProbeTrafficFromReport(t *testing.T) {
 	}
 	if usage.TotalRXBytes != 550 || usage.TotalTXBytes != 790 || usage.MonthRXBytes != 550 || usage.MonthTXBytes != 790 {
 		t.Fatalf("usage after counter reset=%+v, want RX=550 TX=790", usage)
+	}
+}
+
+func TestProbeTrafficDailyUsageUsesUTCDateAndKeepsMonthlyTotals(t *testing.T) {
+	t.Cleanup(setProbeTrafficStoreDirForTest(t.TempDir()))
+	samples := []struct {
+		rx, tx uint64
+		at     string
+	}{
+		{100, 200, "2026-10-12T23:57:00Z"},
+		{140, 290, "2026-10-12T23:59:00Z"},
+		{200, 330, "2026-10-13T00:01:00Z"},
+	}
+	for _, sample := range samples {
+		if err := accumulateProbeTrafficFromReport("7", sample.rx, sample.tx, sample.at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	loc := time.FixedZone("UTC+8", 8*60*60)
+	usage, err := loadProbeTrafficUsage("7", 1, time.Date(2026, 10, 14, 1, 0, 0, 0, loc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !usage.DayAvailable || usage.DayDate != "2026-10-13" || usage.DayRXBytes != 60 || usage.DayTXBytes != 40 {
+		t.Fatalf("daily usage=%+v, want RX=60 TX=40 for October 13 UTC", usage)
+	}
+
+	usage, err = loadProbeTrafficUsage("7", 1, time.Date(2026, 10, 14, 8, 0, 0, 0, loc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if usage.DayAvailable || usage.DayDate != "2026-10-14" || usage.DayRXBytes != 0 || usage.DayTXBytes != 0 ||
+		usage.MonthRXBytes != 100 || usage.MonthTXBytes != 130 {
+		t.Fatalf("usage=%+v, want no daily samples and monthly RX=100 TX=130", usage)
 	}
 }
 
@@ -57,6 +94,9 @@ func TestAccumulateProbeTrafficResetsOldInterfaceScope(t *testing.T) {
 	}
 	if !usage.Available || usage.TotalRXBytes != 0 || usage.TotalTXBytes != 0 || usage.MonthRXBytes != 0 || usage.MonthTXBytes != 0 {
 		t.Fatalf("old interface scope was retained: %+v", usage)
+	}
+	if !usage.DayAvailable || usage.DayRXBytes != 0 || usage.DayTXBytes != 0 {
+		t.Fatalf("daily usage after baseline=%+v, want valid zero", usage)
 	}
 }
 
