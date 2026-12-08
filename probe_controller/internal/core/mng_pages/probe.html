@@ -419,6 +419,12 @@
           </div>
         </div>
         <div class="form-field full">
+          <div class="checkbox-row">
+            <input id="edit-show-on-dashboard" type="checkbox" checked />
+            <label for="edit-show-on-dashboard">在 Dashboard 显示</label>
+          </div>
+        </div>
+        <div class="form-field full">
           <label>local_console_enabled</label>
           <div class="checkbox-row">
             <input id="edit-local-console-enabled" type="checkbox" />
@@ -1623,6 +1629,7 @@
         : (targetSystem === 'android' ? 'android' : (targetSystem === 'docker' ? 'docker' : 'linux'));
       document.getElementById('edit-direct-connect').checked = node.direct_connect === true;
       document.getElementById('edit-local-console-enabled').checked = node.local_console_enabled === true;
+      document.getElementById('edit-show-on-dashboard').checked = node.show_on_dashboard !== false;
       applyEditNodeKindConstraints();
       document.getElementById('edit-payment-cycle').value = String(node.payment_cycle || '');
       document.getElementById('edit-cost').value = String(node.cost || '');
@@ -1721,6 +1728,7 @@
         target_system: targetSystem,
         direct_connect: document.getElementById('edit-direct-connect').checked === true,
         local_console_enabled: document.getElementById('edit-local-console-enabled').checked === true,
+        show_on_dashboard: document.getElementById('edit-show-on-dashboard').checked,
         payment_cycle: String(document.getElementById('edit-payment-cycle').value || '').trim(),
         cost: String(document.getElementById('edit-cost').value || '').trim(),
         expire_at: expireAt,

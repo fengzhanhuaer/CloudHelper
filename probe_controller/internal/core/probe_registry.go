@@ -32,6 +32,7 @@ type probeNodeRecord struct {
 	TargetSystem           string                 `json:"target_system"`
 	DirectConnect          bool                   `json:"direct_connect"`
 	LocalConsoleEnabled    bool                   `json:"local_console_enabled"`
+	ShowOnDashboard        *bool                  `json:"show_on_dashboard,omitempty"`
 	ServiceScheme          string                 `json:"service_scheme"`
 	ServiceHost            string                 `json:"service_host"`
 	PaymentCycle           string                 `json:"payment_cycle"`
@@ -69,6 +70,7 @@ type probeNodeUpdateRequest struct {
 	TargetSystem           string `json:"target_system"`
 	DirectConnect          bool   `json:"direct_connect"`
 	LocalConsoleEnabled    bool   `json:"local_console_enabled"`
+	ShowOnDashboard        *bool  `json:"show_on_dashboard,omitempty"`
 	PaymentCycle           string `json:"payment_cycle"`
 	Cost                   string `json:"cost"`
 	ExpireAt               string `json:"expire_at"`
@@ -754,6 +756,9 @@ func updateProbeNodeLocked(req probeNodeUpdateRequest) (probeNodeRecord, error) 
 	nodes[found].TargetSystem = system
 	nodes[found].DirectConnect = req.DirectConnect
 	nodes[found].LocalConsoleEnabled = requestedKind != probeNodeKindAsus56UV2 && (req.LocalConsoleEnabled || requestedKind == probeNodeKindLinuxRouter)
+	if req.ShowOnDashboard != nil {
+		nodes[found].ShowOnDashboard = req.ShowOnDashboard
+	}
 	nodes[found].PaymentCycle = strings.TrimSpace(req.PaymentCycle)
 	nodes[found].Cost = strings.TrimSpace(req.Cost)
 	nodes[found].ExpireAt = strings.TrimSpace(req.ExpireAt)
@@ -856,6 +861,9 @@ func syncProbeNodesLocked(items []probeNodeRecord) ([]probeNodeRecord, error) {
 		}
 		if strings.TrimSpace(node.NodeSecret) == "" {
 			node.NodeSecret = strings.TrimSpace(existing.NodeSecret)
+		}
+		if node.ShowOnDashboard == nil {
+			node.ShowOnDashboard = existing.ShowOnDashboard
 		}
 		if strings.TrimSpace(node.UpdatedAt) == "" {
 			node.UpdatedAt = strings.TrimSpace(existing.UpdatedAt)
