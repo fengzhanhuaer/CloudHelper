@@ -927,25 +927,32 @@
       return `${d} ${sh}–${eh}`;
     }
 
+    function localHourBucketMS(ts) {
+      const d = new Date(ts);
+      return new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), 0, 0, 0).getTime();
+    }
+
     function build24hSlots(series) {
-      const hourMS = 3600000;
-      const nowHourMS = Math.floor(Date.now() / hourMS) * hourMS;
+      const nowDate = new Date();
+      const currentHourMS = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate(), nowDate.getHours(), 0, 0, 0).getTime();
       const byHour = new Map();
       (Array.isArray(series && series.points) ? series.points : []).forEach((p) => {
         if (!p) return;
         const ts = Date.parse(p.timestamp);
         if (!Number.isFinite(ts)) return;
-        const h = Math.floor(ts / hourMS) * hourMS;
+        const h = localHourBucketMS(ts);
         byHour.set(h, { latency: metricVal(p.latency_avg_ms), loss: metricVal(p.loss_percent, 100) });
       });
       const slots = [];
       const validLatencies = [];
-      for (let offset = 23; offset >= 0; offset -= 1) {
-        const slotTs = nowHourMS - offset * hourMS;
+      const currentLocalHour = nowDate.getHours();
+      for (let hour = 0; hour < 24; hour += 1) {
+        const dayDelta = hour > currentLocalHour ? -1 : 0;
+        const slotTs = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() + dayDelta, hour, 0, 0, 0).getTime();
         let bucket = byHour.get(slotTs) || null;
-        if (!bucket && offset === 0 && series && series.available && !series.stale) {
+        if (!bucket && slotTs === currentHourMS && series && series.available && !series.stale) {
           const rtTs = Date.parse(series.timestamp);
-          if (!Number.isFinite(rtTs) || Math.floor(rtTs / hourMS) * hourMS === slotTs) {
+          if (!Number.isFinite(rtTs) || localHourBucketMS(rtTs) === slotTs) {
             bucket = { latency: metricVal(series.latency_avg_ms), loss: metricVal(series.loss_percent, 100) };
           }
         }
@@ -1082,7 +1089,7 @@
       }).join('');
 
       const netTableW = 120 + targets.length * 96;
-      host.innerHTML = legendHTML('过去 24 小时按小时状态（每行 8 小时 × 3 行，从左上到右下为 24h前 → 现在）')
+      host.innerHTML = legendHTML('00:00 → 23:00（本地时区，每行 8 小时 × 3 行，未到时段显示前一日）')
         + `<div class="matrix-scroll" data-hover-matrix="1"><table class="matrix-table net-matrix" style="width:${netTableW}px">
           <thead><tr><th class="corner">探针 ↓ \\ 测试目标 →</th>${theadCols}</tr></thead>
           <tbody>${tbodyRows}</tbody>
@@ -1548,7 +1555,7 @@
         return;
       }
       const period = payload.period || state.meshPeriod || '24h';
-      const rangeHint = period === '24h' ? '24h前 → 现在 (每格 1 小时)' : (period === '30d' ? '30天前 → 今天 (每格 1 天)' : '180天前 → 今天 (每格 6 天)');
+      const rangeHint = period === '24h' ? '00:00 → 23:00（本地时区，每行 8 小时 × 3 行，未到时段显示前一日）' : (period === '30d' ? '30天前 → 今天 (每格 1 天)' : '180天前 → 今天 (每格 6 天)');
 
       const theadCols = colNodes.map((dst) => `<th data-mcol="${dst.node_no}">${renderMatrixNodeCell(dst, true)}</th>`).join('');
       const tbodyRows = rowNodes.map((src) => {

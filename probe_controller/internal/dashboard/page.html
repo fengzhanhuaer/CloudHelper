@@ -2110,7 +2110,8 @@
                     + '</div>';
             }
             const jumpBtn = '<button class="chart-jump-btn" type="button" data-jump-node="' + escapeHTML(key) + '">延迟曲线 ↗</button>';
-            const nowHourMS = Math.floor(Date.now() / 3600000) * 3600000;
+            const nowDate = new Date();
+            const currentHourMS = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate(), nowDate.getHours(), 0, 0, 0).getTime();
             const nodeHourMap = state.hourly24Map.get(key);
 
             const rows = network.map((entry) => {
@@ -2135,12 +2136,17 @@
                 const taskBuckets = (nodeHourMap && nodeHourMap.get(entry.task_id)) || null;
                 const slotData = [];
                 const validLatencies = [];
-                for (let offset = 23; offset >= 0; offset -= 1) {
-                    const slotTs = nowHourMS - offset * 3600000;
+                const currentLocalHour = nowDate.getHours();
+                for (let hour = 0; hour < 24; hour += 1) {
+                    const dayDelta = hour > currentLocalHour ? -1 : 0;
+                    const slotTs = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() + dayDelta, hour, 0, 0, 0).getTime();
                     let bucket = taskBuckets ? taskBuckets.get(slotTs) : null;
-                    if (!bucket && offset === 0 && entry.available && !stale) {
+                    if (!bucket && slotTs === currentHourMS && entry.available && !stale) {
                         const rtTs = Date.parse(entry.timestamp);
-                        if (!Number.isFinite(rtTs) || Math.floor(rtTs / 3600000) * 3600000 === slotTs) {
+                        const rtHour = Number.isFinite(rtTs)
+                            ? new Date(new Date(rtTs).getFullYear(), new Date(rtTs).getMonth(), new Date(rtTs).getDate(), new Date(rtTs).getHours(), 0, 0, 0).getTime()
+                            : slotTs;
+                        if (rtHour === slotTs) {
                             bucket = {
                                 latency: networkMetricValue(entry.latency_avg_ms),
                                 loss: networkMetricValue(entry.loss_percent, 100)
@@ -2188,7 +2194,7 @@
                 + '<div class="section-head"><span class="section-title">24h 网络状态 <span class="mono" style="color:var(--text-muted)">(' + network.length + ')</span></span>' + jumpBtn + '</div>'
                 + '<div class="latency-list">' + rows + '</div>'
                 + '<div class="hour24-legend">'
-                + '<span class="mono">24h前 → 现在</span>'
+                + '<span class="mono">00:00 → 23:00</span>'
                 + '<span class="hour24-legend-items">'
                 + '<span class="hour24-legend-item"><span class="hour24-dot" style="background:#34d399"></span>正常</span>'
                 + '<span class="hour24-legend-item"><span class="hour24-dot" style="background:#facc15"></span>波动</span>'
@@ -3381,7 +3387,8 @@
                             if (!p) return;
                             const ts = Date.parse(p.timestamp);
                             if (!Number.isFinite(ts)) return;
-                            const hourTs = Math.floor(ts / 3600000) * 3600000;
+                            const d = new Date(ts);
+                            const hourTs = new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), 0, 0, 0).getTime();
                             hourMap.set(hourTs, {
                                 latency: networkMetricValue(p.latency_avg_ms),
                                 loss: networkMetricValue(p.loss_percent, 100),
