@@ -110,6 +110,9 @@
     .matrix-table tbody th.row-hdr { position: sticky; left: 0; z-index: 4; background: #141c27; text-align: left; width: 142px; border-right: 1px solid var(--border); }
     .matrix-table thead th.is-hover-axis, .matrix-table tbody th.is-hover-axis { background: #1b283c; }
     .matrix-td { width: 158px; background: rgba(11, 18, 30, .65); transition: background .1s ease; }
+    .matrix-table.net-matrix th, .matrix-table.net-matrix td { padding: 4px 5px; }
+    .matrix-table.net-matrix thead th.corner, .matrix-table.net-matrix tbody th.row-hdr { width: 120px; }
+    .matrix-table.net-matrix thead th:not(.corner), .matrix-table.net-matrix .matrix-td { width: 96px; }
     .matrix-table.rp-matrix th, .matrix-table.rp-matrix td { padding: 4px 5px; }
     .matrix-table.rp-matrix thead th.corner, .matrix-table.rp-matrix tbody th.row-hdr { width: 120px; }
     .matrix-table.rp-matrix thead th:not(.corner), .matrix-table.rp-matrix .matrix-td { width: 86px; }
@@ -143,12 +146,14 @@
     .fresh-mini { font-size: 9.5px; color: var(--text-muted); white-space: nowrap; }
     .hour24-strip { display: grid; gap: 1.5px; width: 100%; height: 11px; align-items: stretch; }
     .hour24-strip.slots-24 { grid-template-columns: repeat(24, minmax(0, 1fr)); }
+    .hour24-strip.slots-8x3 { grid-template-columns: repeat(8, minmax(0, 1fr)); grid-auto-rows: 6px; gap: 1.5px; height: auto; }
+    .hour24-strip.slots-10x3 { grid-template-columns: repeat(10, minmax(0, 1fr)); grid-auto-rows: 6px; gap: 1.5px; height: auto; }
     .hour24-strip.slots-30 { grid-template-columns: repeat(30, minmax(0, 1fr)); }
     .hour24-cell { border-radius: 2px; background: rgba(148, 163, 184, .14); cursor: default; transition: transform .1s ease, filter .1s ease; }
     .hour24-cell:hover { transform: scaleY(1.22); filter: brightness(1.18); }
 
-    .mesh-cell-stack { display: flex; flex-direction: column; gap: 6px; }
-    .mesh-fam-tag { display: inline-flex; align-items: center; padding: 0 5px; border-radius: 4px; font-size: 9.5px; font-weight: 700; border: 1px solid transparent; }
+    .mesh-cell-stack { display: flex; flex-direction: column; gap: 4px; }
+    .mesh-fam-tag { display: inline-flex; align-items: center; padding: 0 3px; border-radius: 3px; font-size: 9px; font-weight: 700; border: 1px solid transparent; }
     .mesh-fam-tag.v4 { color: #6ee7b7; background: rgba(52, 211, 153, .12); border-color: rgba(52, 211, 153, .35); }
     .mesh-fam-tag.v6 { color: #93c5fd; background: rgba(96, 165, 250, .14); border-color: rgba(96, 165, 250, .35); }
 
@@ -1019,13 +1024,13 @@
       const theadCols = targets.map((t) => {
         const tp = String(t.protocol || 'icmp').toLowerCase();
         const cycleMin = Math.max(1, Math.round((Number(t.cycle_sec) || 600) / 60));
-        return `<th data-mcol="${escapeHTML(t.id)}">
-          <div class="target-hdr-title" title="${escapeHTML(t.name)}">
+        const hdrTip = `${t.name} [${tp.toUpperCase()}]\n目标: ${t.target || '-'}\n每 ${cycleMin} 分钟 · ${Number(t.count || 4)}次`;
+        return `<th data-mcol="${escapeHTML(t.id)}" title="${escapeHTML(hdrTip)}">
+          <div class="target-hdr-title">
             <span class="proto-badge ${escapeHTML(tp)}">${escapeHTML(tp)}</span>
             <span>${escapeHTML(t.name)}</span>
           </div>
-          <div class="target-hdr-addr mono" title="${escapeHTML(t.target || '')}">${escapeHTML(t.target || '-')}</div>
-          <div class="target-hdr-meta mono">每 ${cycleMin} 分钟 · ${Number(t.count || 4)}次</div>
+          <div class="target-hdr-addr mono">${escapeHTML(t.target || '-')}</div>
         </th>`;
       }).join('');
 
@@ -1037,10 +1042,9 @@
             return `<td class="matrix-td empty" data-mrow="${escapeHTML(node.node_id)}" data-mcol="${escapeHTML(t.id)}">·</td>`;
           }
           const stale = !node.online || Boolean(cell.stale) || !cell.enabled;
-          const latText = formatLatencyDisplay(cell.latency_avg_ms, cell.loss_percent, cell.available);
+          const latText = formatLatencyDisplay(cell.latency_avg_ms, cell.loss_percent, cell.available).replace(' ms', 'ms');
           const valColor = healthColor(cell.latency_avg_ms, cell.loss_percent, stale, cell.available);
           const lossHTML = formatLossBadge(cell.loss_percent, cell.available);
-          const freshText = !cell.available ? '待采样' : (stale ? (cell.enabled ? '已过期' : '已关闭') : formatRelativeTime(cell.timestamp));
 
           const built = build24hSlots(cell);
           const baseInfo = computeBaseline(node.locations, built.validLatencies, cell.latency_avg_ms);
@@ -1058,15 +1062,15 @@
           }).join('');
 
           const headTitle = cell.available
-            ? `目标: ${t.target}\n最近上报: ${formatDateTime(cell.timestamp)}${cell.error ? '\n错误: ' + cell.error : ''}`
+            ? `目标: ${t.target}\n最近上报: ${formatDateTime(cell.timestamp)} (${formatRelativeTime(cell.timestamp)})${cell.error ? '\n错误: ' + cell.error : ''}`
             : `目标: ${t.target}\n等待探针上报`;
           return `<td class="matrix-td" data-mrow="${escapeHTML(node.node_id)}" data-mcol="${escapeHTML(t.id)}">
             <div class="probe-24h-block${stale ? ' stale' : ''}" style="--val-color:${valColor}">
               <div class="probe-24h-top" title="${escapeHTML(headTitle)}">
-                <span class="probe-24h-rt"><span class="probe-24h-lat mono">${escapeHTML(latText)}</span>${lossHTML}</span>
-                <span class="fresh-mini mono">${escapeHTML(freshText)}</span>
+                <span class="probe-24h-lat mono">${escapeHTML(latText)}</span>
+                ${lossHTML}
               </div>
-              <div class="hour24-strip slots-24" aria-label="过去24小时按小时状态">${slotsHTML}</div>
+              <div class="hour24-strip slots-8x3" aria-label="过去24小时按小时状态（每行8小时共3行）">${slotsHTML}</div>
             </div>
           </td>`;
         }).join('');
@@ -1077,9 +1081,9 @@
         </tr>`;
       }).join('');
 
-      const netTableW = 142 + targets.length * 158;
-      host.innerHTML = legendHTML('过去 24 小时按小时状态（24h前 → 现在，每格 1 小时）')
-        + `<div class="matrix-scroll" data-hover-matrix="1"><table class="matrix-table" style="width:${netTableW}px">
+      const netTableW = 120 + targets.length * 96;
+      host.innerHTML = legendHTML('过去 24 小时按小时状态（每行 8 小时 × 3 行，从左上到右下为 24h前 → 现在）')
+        + `<div class="matrix-scroll" data-hover-matrix="1"><table class="matrix-table net-matrix" style="width:${netTableW}px">
           <thead><tr><th class="corner">探针 ↓ \\ 测试目标 →</th>${theadCols}</tr></thead>
           <tbody>${tbodyRows}</tbody>
         </table></div>`;
@@ -1470,7 +1474,7 @@
 
     function renderMeshFamilyBlock(src, dst, family, series, period) {
       const stale = !src.online || Boolean(series.stale);
-      const latText = formatLatencyDisplay(series.latency_avg_ms, series.loss_percent, series.available);
+      const latText = formatLatencyDisplay(series.latency_avg_ms, series.loss_percent, series.available).replace(' ms', 'ms');
       const valColor = healthColor(series.latency_avg_ms, series.loss_percent, stale, series.available);
       const lossHTML = formatLossBadge(series.loss_percent, series.available);
       const built = buildMeshSlots(series, period);
@@ -1490,12 +1494,13 @@
         }
         return `<span class="hour24-cell" style="background:${cls.color}" data-h-tip="${escapeHTML(tip)}"></span>`;
       }).join('');
+      const stripCls = built.slotCount === 24 ? 'slots-8x3' : 'slots-10x3';
       return `<div class="probe-24h-block${stale ? ' stale' : ''}" style="--val-color:${valColor}">
         <div class="probe-24h-top" title="最近探测: ${escapeHTML(formatDateTime(series.timestamp))}">
           <span class="mesh-fam-tag ${famShort} mono">${famShort}</span>
           <span class="probe-24h-rt"><span class="probe-24h-lat mono">${escapeHTML(latText)}</span>${lossHTML}</span>
         </div>
-        <div class="hour24-strip slots-${built.slotCount}">${slotsHTML}</div>
+        <div class="hour24-strip ${stripCls}">${slotsHTML}</div>
       </div>`;
     }
 
@@ -1567,9 +1572,9 @@
         return `<tr><th class="row-hdr" data-mrow="${src.node_no}">${renderMatrixNodeCell(src, false)}</th>${tds}</tr>`;
       }).join('');
 
-      const meshTableW = 142 + colNodes.length * 158;
+      const meshTableW = 120 + colNodes.length * 96;
       host.innerHTML = legendHTML(rangeHint)
-        + `<div class="matrix-scroll" data-hover-matrix="1"><table class="matrix-table" style="width:${meshTableW}px">
+        + `<div class="matrix-scroll" data-hover-matrix="1"><table class="matrix-table net-matrix" style="width:${meshTableW}px">
           <thead><tr><th class="corner">源节点 ↓ \\ 目标节点 →</th>${theadCols}</tr></thead>
           <tbody>${tbodyRows}</tbody>
         </table></div>`;
