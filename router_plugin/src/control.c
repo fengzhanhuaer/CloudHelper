@@ -122,7 +122,8 @@ static int message(control *c)
     if(!strcmp(type,"ack")){c->ack_at=vr_millis();pthread_mutex_lock(&c->engine->mutex);c->engine->controller_connected=1;vr_copy(c->engine->controller_endpoint,sizeof(c->engine->controller_endpoint),c->endpoint);c->engine->controller_direct=c->direct;pthread_mutex_unlock(&c->engine->mutex);}
     else if(!strcmp(type,"route_config_sync"))c->refresh=1;
     else if(!strcmp(type,"report_once"))c->report=1;
-    else if(!strcmp(type,"network_monitor_tasks")||!strcmp(type,"network_monitor_test"))vr_monitor_submit(c->engine,m);
+    else if(!strcmp(type,"network_monitor_tasks")||!strcmp(type,"network_monitor_test")||
+            !strcmp(type,"route_probe_tasks")||!strcmp(type,"route_probe_test"))vr_monitor_submit(c->engine,m);
     else if(!strcmp(type,"virtual_router_buffers_reset")) {
         pthread_mutex_lock(&c->engine->mutex);c->reset_epoch=c->engine->telemetry_epoch+1;c->engine->buffers_reset=1;pthread_mutex_unlock(&c->engine->mutex);c->waiting_reset=1;
     }
