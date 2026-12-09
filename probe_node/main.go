@@ -217,6 +217,9 @@ type probeControlMessage struct {
 	MinLevel            string                           `json:"min_level"`
 	Scope               string                           `json:"scope,omitempty"`
 	Targets             []string                         `json:"targets,omitempty"`
+	Target              string                           `json:"target,omitempty"`
+	TaskID              string                           `json:"task_id,omitempty"`
+	MaxHops             int                              `json:"max_hops,omitempty"`
 	Count               int                              `json:"count,omitempty"`
 	TimeoutMS           int                              `json:"timeout_ms,omitempty"`
 	SourceNodeID        string                           `json:"source_node_id,omitempty"`
@@ -224,6 +227,7 @@ type probeControlMessage struct {
 	MaxBytes            int64                            `json:"max_bytes,omitempty"`
 	MaxSeconds          int                              `json:"max_seconds,omitempty"`
 	NetworkMonitorTasks []probeNetworkMonitorTaskPayload `json:"tasks,omitempty"`
+	RouteProbeTasks     []probeRouteProbeTaskPayload     `json:"route_probe_tasks,omitempty"`
 	ConsoleMethod       string                           `json:"console_method,omitempty"`
 	ConsolePath         string                           `json:"console_path,omitempty"`
 	ConsoleHeaders      map[string][]string              `json:"console_headers,omitempty"`
@@ -910,6 +914,14 @@ func processProbeControlMessage(msg probeControlMessage, identity nodeIdentity, 
 	}
 	if typeName == "network_monitor_tasks" {
 		go applyProbeNetworkMonitorTasks(msg, identity, stream, encoder, writeMu)
+		return
+	}
+	if typeName == "route_probe_test" {
+		go runProbeRouteProbeTest(msg, identity, stream, encoder, writeMu)
+		return
+	}
+	if typeName == "route_probe_tasks" {
+		go applyProbeRouteProbeTasks(msg, identity, stream, encoder, writeMu)
 		return
 	}
 	if typeName == "shell_exec" {

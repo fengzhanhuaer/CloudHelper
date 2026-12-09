@@ -560,6 +560,165 @@ func mngProbeNetworkMonitorTaskToggleNodesHandler(w http.ResponseWriter, r *http
 	writeJSON(w, http.StatusOK, map[string]interface{}{"task": task})
 }
 
+func mngProbeRouteProbeTasksHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	ProbeStore.mu.RLock()
+	tasks := loadProbeRouteProbeTasksLocked()
+	ProbeStore.mu.RUnlock()
+	writeJSON(w, http.StatusOK, map[string]interface{}{"items": tasks})
+}
+
+func mngProbeRouteProbeResultsHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	ProbeStore.mu.RLock()
+	var results []probeRouteProbeResultRecord
+	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("latest")), "1") || strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("latest")), "true") {
+		results = loadProbeRouteProbeLatestResultsByNodeTask()
+	} else {
+		limit := normalizeAdminLogLines(r.URL.Query().Get("limit"))
+		nodeID := strings.TrimSpace(r.URL.Query().Get("node_id"))
+		taskID := strings.TrimSpace(r.URL.Query().Get("task_id"))
+		results = loadProbeRouteProbeResultsLocked(nodeID, taskID, limit)
+	}
+	taskNames := probeRouteProbeTaskNamesByIDLocked()
+	ProbeStore.mu.RUnlock()
+	for i := range results {
+		if name, ok := taskNames[strings.TrimSpace(results[i].TaskID)]; ok && name != "" {
+			results[i].TaskName = name
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"items": results})
+}
+
+func mngProbeRouteProbeTaskUpsertHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req mngProbeRouteProbeTaskUpsertRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json body"})
+		return
+	}
+
+	ProbeStore.mu.Lock()
+	allNodeIDs := routeProbeAllTaskNodeIDsLocked()
+	task, err := upsertProbeRouteProbeTaskLocked(req)
+	ProbeStore.mu.Unlock()
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if err := ProbeStore.Save(); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to persist route probe task"})
+		return
+	}
+
+	dispatchProbeRouteProbeTaskUpdates(append(allNodeIDs, task.NodeIDs...))
+	writeJSON(w, http.StatusOK, map[string]interface{}{"task": task})
+}
+
+func mngProbeRouteProbeTaskToggleNodesHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req mngProbeRouteProbeTaskToggleNodesRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json body"})
+		return
+	}
+	nodeIDs := append([]string{}, req.NodeIDs...)
+	if strings.TrimSpace(req.NodeID) != "" {
+		nodeIDs = append(nodeIDs, req.NodeID)
+	}
+
+	ProbeStore.mu.Lock()
+	task, affectedNodes, err := toggleProbeRouteProbeTaskNodesLocked(req.TaskID, nodeIDs, req.Enabled)
+	ProbeStore.mu.Unlock()
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if err := ProbeStore.Save(); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to persist route probe task"})
+		return
+	}
+
+	if len(affectedNodes) > 0 {
+		dispatchProbeRouteProbeTaskUpdates(affectedNodes)
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"task": task})
+}
+
+func mngProbeRouteProbeTaskDeleteHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req mngProbeRouteProbeTaskDeleteRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json body"})
+		return
+	}
+
+	ProbeStore.mu.Lock()
+	allNodeIDs := routeProbeAllTaskNodeIDsLocked()
+	err := deleteProbeRouteProbeTaskLocked(req.ID)
+	ProbeStore.mu.Unlock()
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if err := ProbeStore.Save(); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to persist route probe task"})
+		return
+	}
+
+	dispatchProbeRouteProbeTaskUpdates(allNodeIDs)
+	writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true})
+}
+
+func mngProbeRouteProbeRunHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req mngProbeRouteProbeRunRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json body"})
+		return
+	}
+	nodeID := normalizeProbeNodeID(req.NodeID)
+	taskID := strings.TrimSpace(req.TaskID)
+	if nodeID == "" || taskID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "node_id and task_id are required"})
+		return
+	}
+
+	ProbeStore.mu.RLock()
+	task, ok := findProbeRouteProbeTaskByIDLocked(taskID)
+	ProbeStore.mu.RUnlock()
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "route probe task not found"})
+		return
+	}
+
+	record, err := dispatchProbeRouteProbeTest(nodeID, task.ID, task.Target, task.MaxHops, task.TimeoutMS)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	record.TaskName = firstNonEmptyNetworkMonitor(task.Name, task.Target)
+	writeJSON(w, http.StatusOK, map[string]interface{}{"result": record})
+}
+
 func mngProbeMeshConfigHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)

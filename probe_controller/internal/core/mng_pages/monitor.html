@@ -147,6 +147,34 @@
     .hour-tooltip { position: fixed; top: 0; left: 0; z-index: 80; pointer-events: none; opacity: 0; max-width: 290px; padding: 8px 10px; border-radius: 8px; background: rgba(9, 14, 24, .96); border: 1px solid rgba(148, 163, 184, .32); box-shadow: 0 10px 28px rgba(0, 0, 0, .55); font-size: 11.5px; line-height: 1.45; color: var(--text); transition: opacity .08s ease; }
     .hour-tooltip.visible { opacity: 1; }
 
+    /* Route Probe Matrix & Hop Inspector */
+    .rp-cell-btn { width: 100%; text-align: left; border: 1px solid transparent; border-radius: 7px; background: transparent; color: inherit; padding: 4px 5px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; transition: border-color .12s ease, background .12s ease; }
+    .rp-cell-btn:hover { border-color: rgba(88, 166, 255, .45); background: rgba(88, 166, 255, .07); }
+    .rp-cell-btn.selected { border-color: var(--accent); background: rgba(31, 111, 235, .16); box-shadow: inset 0 0 0 1px rgba(88, 166, 255, .3); }
+    .rp-cell-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; }
+    .rp-asn-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; font-size: 10px; line-height: 1.3; }
+    .asn-pill { display: inline-flex; align-items: center; gap: 3px; padding: 1px 5px; border-radius: 4px; border: 1px solid rgba(148, 163, 184, .22); background: rgba(148, 163, 184, .1); color: #cbd5e1; font-size: 10px; white-space: nowrap; }
+    .asn-pill.premium { color: #fde047; border-color: rgba(250, 204, 21, .42); background: rgba(250, 204, 21, .12); }
+    .asn-pill.cn { color: #7dd3fc; border-color: rgba(56, 189, 248, .35); background: rgba(56, 189, 248, .1); }
+    .asn-pill.local { color: var(--text-muted); border-color: rgba(148, 163, 184, .16); background: rgba(148, 163, 184, .06); }
+    .asn-arrow { color: var(--text-muted); font-size: 9.5px; }
+    .rp-detail-card { margin-top: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-subtle); overflow: hidden; }
+    .rp-detail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 12px; background: #141c27; border-bottom: 1px solid var(--border); }
+    .rp-detail-title { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 13px; font-weight: 650; color: #fff; }
+    .rp-detail-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 11.5px; color: var(--text-sec); }
+    .rp-detail-asns { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 8px 12px; border-bottom: 1px solid var(--border-soft); background: rgba(13, 17, 23, .65); font-size: 11.5px; }
+    .rp-hop-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .rp-hop-table th { text-align: left; padding: 7px 10px; background: #161b22; color: var(--text-sec); border-bottom: 1px solid var(--border); font-weight: 600; white-space: nowrap; }
+    .rp-hop-table td { padding: 6px 10px; border-bottom: 1px solid var(--border-soft); vertical-align: middle; }
+    .rp-hop-table tr:last-child td { border-bottom: none; }
+    .rp-hop-table tr:hover td { background: rgba(88, 166, 255, .05); }
+    .rp-hop-table tr.is-timeout td { color: var(--text-muted); }
+    .rp-hop-table tr.is-target td { background: rgba(52, 211, 153, .06); }
+    .rp-lat-cell { display: flex; align-items: center; gap: 8px; min-width: 120px; }
+    .rp-lat-bar-track { flex: 1 1 56px; max-width: 90px; height: 5px; border-radius: 999px; background: rgba(148, 163, 184, .16); overflow: hidden; }
+    .rp-lat-bar-fill { height: 100%; border-radius: 999px; }
+    .rp-all-stack { display: flex; flex-direction: column; gap: 12px; }
+
     @media (max-width: 1024px) {
       .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
@@ -161,7 +189,7 @@
     <div class="topbar">
       <div>
         <h1>/mng/monitor 内部探针监控</h1>
-        <p class="sub">按类型分栏展示探针系统资源（CPU/RAM/硬盘/进程）、网络连接（速率/连接/本日与本月流量）、24 小时网络探测表格与节点网络互联矩阵。</p>
+        <p class="sub">按类型分栏展示探针系统资源（CPU/RAM/硬盘/进程）、网络连接（速率/连接/本日与本月流量）、网络探测、路由探测与节点网络互联矩阵。</p>
       </div>
       <!-- mng-quick-nav -->
       <div>
@@ -210,6 +238,9 @@
       </button>
       <button class="tab" type="button" role="tab" data-tab="network">
         网络探测 <span id="badge-network" class="tab-badge mono">—</span>
+      </button>
+      <button class="tab" type="button" role="tab" data-tab="route-probe">
+        路由探测 <span id="badge-route-probe" class="tab-badge mono">—</span>
       </button>
       <button class="tab" type="button" role="tab" data-tab="mesh">
         网络互联 <span id="badge-mesh" class="tab-badge mono">—</span>
@@ -287,6 +318,24 @@
         <div id="network-matrix-container"><div class="empty-state">正在加载 24 小时网络探测结果...</div></div>
       </section>
 
+      <!-- Tab 4: Route Probe (Traceroute + Controller ASN) -->
+      <section id="section-route-probe" class="section">
+        <div class="toolbar">
+          <div class="toolbar-group">
+            <input id="rp-search" type="text" placeholder="搜索探针、目标地址、IP 或 ASN..." autocomplete="off" />
+            <div class="segmented" role="group" aria-label="路由视图模式">
+              <button class="seg-btn active" type="button" data-rp-view="matrix">矩阵 + 详情</button>
+              <button class="seg-btn" type="button" data-rp-view="expanded">展开全部路由</button>
+            </div>
+          </div>
+          <div class="toolbar-group">
+            <a class="btn" href="/mng/probe#route-probe">配置路由探测网格 ↗</a>
+          </div>
+        </div>
+        <div id="rp-matrix-container"><div class="empty-state">正在加载路由探测结果...</div></div>
+        <div id="rp-detail-container"></div>
+      </section>
+
       <!-- Tab 4: Network Interconnection (Mesh) Matrix -->
       <section id="section-mesh" class="section">
         <div class="toolbar">
@@ -329,6 +378,12 @@
       netLoaded: false,
       netProto: 'all',
       netQuery: '',
+      rpData: null,
+      rpLoaded: false,
+      rpQuery: '',
+      rpView: 'matrix',
+      rpSelectedKey: '',
+      rpRunningKey: '',
       meshPeriod: '24h',
       meshFamily: 'all',
       meshData: null,
@@ -916,6 +971,308 @@
         </table></div>`;
     }
 
+    /* ================= Tab 4: Route Probe (IP / Latency / ASN) ================= */
+    function asnPillClass(asn, carrier) {
+      const n = Number(asn) || 0;
+      const c = String(carrier || '').toLowerCase();
+      if (n === 4809 || n === 9929 || n === 58807 || n === 23764 || n === 10099 || n === 58453 || c.includes('cn2') || c.includes('9929') || c.includes('cmin2') || c.includes('ctg') || c.includes('cug') || c.includes('cmi')) {
+        return 'premium';
+      }
+      if (n === 4134 || n === 4837 || n === 9808 || n === 4538 || c.includes('电信') || c.includes('联通') || c.includes('移动') || c.includes('教育网')) {
+        return 'cn';
+      }
+      if (n <= 0) return 'local';
+      return '';
+    }
+
+    function formatRouteLatencyColor(ms) {
+      if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return '#64748b';
+      if (ms < 50) return '#34d399';
+      if (ms < 150) return '#38bdf8';
+      if (ms < 260) return '#facc15';
+      return '#f87171';
+    }
+
+    function renderASNPathPills(asnPath, maxShow) {
+      const list = Array.isArray(asnPath) ? asnPath : [];
+      if (!list.length) return '<span class="asn-pill local">暂无 ASN</span>';
+      const limit = maxShow > 0 ? maxShow : list.length;
+      const sliced = list.slice(0, limit);
+      const html = sliced.map((item) => {
+        const cls = asnPillClass(item.asn, item.carrier);
+        const text = item.label || (`AS${item.asn}`);
+        const tip = [item.asn ? `AS${item.asn}` : '', item.carrier || '', item.asn_org || ''].filter(Boolean).join(' · ');
+        return `<span class="asn-pill ${cls} mono" title="${escapeHTML(tip)}">${escapeHTML(text)}</span>`;
+      }).join('<span class="asn-arrow">→</span>');
+      if (list.length > limit) {
+        return `${html}<span class="asn-arrow">→</span><span class="asn-pill local mono">+${list.length - limit}</span>`;
+      }
+      return html;
+    }
+
+    function renderRouteProbeDetailCard(node, target, cell) {
+      const nodeName = String(node.node_name || ('#' + node.node_no)).trim();
+      const hops = Array.isArray(cell.hops) ? cell.hops : [];
+      const key = `${node.node_id}|${target.id}`;
+      const running = state.rpRunningKey === key;
+      const statusBadge = !cell.available
+        ? '<span class="loss-badge muted">待采样</span>'
+        : (cell.reached
+          ? '<span class="loss-badge ok">已到达</span>'
+          : (hops.length ? '<span class="loss-badge warn">未到达终点</span>' : '<span class="loss-badge bad">探测失败</span>'));
+      const totalLatText = (typeof cell.total_latency_ms === 'number' && Number.isFinite(cell.total_latency_ms) && cell.total_latency_ms >= 0)
+        ? `${cell.total_latency_ms.toFixed(1)} ms`
+        : '—';
+      const maxLat = hops.reduce((acc, h) => (typeof h.latency_ms === 'number' && h.latency_ms > acc ? h.latency_ms : acc), 1);
+
+      let bodyHTML = '';
+      if (!hops.length) {
+        bodyHTML = `<div style="padding:18px;text-align:center;color:var(--text-sec);font-size:12.5px;">${escapeHTML(cell.error || '等待探针上报路由追踪结果...')}</div>`;
+      } else {
+        const rows = hops.map((hop) => {
+          const isTimeout = Boolean(hop.timeout) || !hop.ip;
+          const isDest = !isTimeout && cell.resolved_ip && hop.ip === cell.resolved_ip;
+          const hasLat = !isTimeout && typeof hop.latency_ms === 'number' && Number.isFinite(hop.latency_ms) && hop.latency_ms >= 0;
+          const latText = hasLat ? `${hop.latency_ms.toFixed(1)} ms` : '*';
+          const latColor = hasLat ? formatRouteLatencyColor(hop.latency_ms) : '#64748b';
+          const barW = hasLat ? Math.max(4, Math.min(100, (hop.latency_ms / Math.max(10, maxLat)) * 100)) : 0;
+          const lossVal = Number(hop.loss_percent);
+          const lossTag = (!isTimeout && Number.isFinite(lossVal) && lossVal > 0)
+            ? `<span class="loss-badge ${lossVal >= 50 ? 'bad' : 'warn'} mono">${lossVal.toFixed(0)}%</span>`
+            : '';
+          const asnNum = Number(hop.asn) || 0;
+          const asnHTML = isTimeout
+            ? '<span class="mono">—</span>'
+            : (asnNum > 0
+              ? `<span class="asn-pill ${asnPillClass(asnNum, hop.carrier)} mono">AS${asnNum}</span>`
+              : `<span class="asn-pill local">${escapeHTML(hop.location === '内网' || hop.carrier === '内网' ? '内网' : '—')}</span>`);
+          const orgParts = [];
+          if (hop.carrier) orgParts.push(`<strong style="color:#e6edf3">${escapeHTML(hop.carrier)}</strong>`);
+          if (hop.asn_org && hop.asn_org !== hop.carrier) orgParts.push(`<span style="color:var(--text-sec)">${escapeHTML(hop.asn_org)}</span>`);
+          const orgHTML = isTimeout ? '—' : (orgParts.length ? orgParts.join(' · ') : '—');
+          const locHTML = isTimeout ? '请求超时' : escapeHTML(hop.location || '—');
+          return `<tr class="${isTimeout ? 'is-timeout' : (isDest ? 'is-target' : '')}">
+            <td class="mono" style="font-weight:600">#${escapeHTML(hop.hop)}</td>
+            <td class="mono">${isTimeout ? '*' : escapeHTML(hop.ip)}${isDest ? ' <span class="loss-badge ok">目标</span>' : ''}</td>
+            <td>
+              <div class="rp-lat-cell mono">
+                <span style="min-width:58px;font-weight:600;color:${latColor}">${escapeHTML(latText)}</span>
+                <div class="rp-lat-bar-track"><div class="rp-lat-bar-fill" style="width:${barW.toFixed(1)}%;background:${latColor}"></div></div>
+                ${lossTag}
+              </div>
+            </td>
+            <td>${asnHTML}</td>
+            <td>${orgHTML}</td>
+            <td>${locHTML}</td>
+          </tr>`;
+        }).join('');
+        bodyHTML = `<div style="overflow-x:auto"><table class="rp-hop-table">
+          <thead><tr><th>跳数</th><th>IP 地址</th><th>网络延迟</th><th>ASN</th><th>运营商 / 归属组织</th><th>归属地</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table></div>`;
+      }
+
+      return `<div class="rp-detail-card">
+        <div class="rp-detail-head">
+          <div class="rp-detail-title">
+            <span class="dot${node.online ? ' online' : ''}"></span>
+            <span>#${escapeHTML(node.node_no)} ${escapeHTML(nodeName)}</span>
+            <span style="color:var(--text-muted)">→</span>
+            <span>${escapeHTML(target.name)}</span>
+            <span class="chip mono">${escapeHTML(target.target)}${cell.resolved_ip && cell.resolved_ip !== target.target ? ' (' + escapeHTML(cell.resolved_ip) + ')' : ''}</span>
+            ${statusBadge}
+          </div>
+          <div class="rp-detail-meta mono">
+            <span>跳数 ${hops.length}</span>
+            <span>终点延迟 ${escapeHTML(totalLatText)}</span>
+            ${cell.method ? `<span>方式 ${escapeHTML(cell.method)}</span>` : ''}
+            <span>时间 ${escapeHTML(formatDateTime(cell.timestamp))}</span>
+            ${node.online ? `<button class="btn" type="button" data-rp-run-node="${escapeHTML(node.node_id)}" data-rp-run-task="${escapeHTML(target.id)}" ${running ? 'disabled' : ''}>${running ? '探测中...' : '立即重测'}</button>` : ''}
+          </div>
+        </div>
+        <div class="rp-detail-asns">
+          <span style="color:var(--text-sec);font-weight:600;margin-right:4px;">ASN 路径：</span>
+          ${renderASNPathPills(cell.asn_path, 0)}
+        </div>
+        ${bodyHTML}
+      </div>`;
+    }
+
+    function renderRouteProbeTab() {
+      const matrixHost = document.getElementById('rp-matrix-container');
+      const detailHost = document.getElementById('rp-detail-container');
+      const payload = state.rpData;
+      if (!state.rpLoaded || !payload) {
+        matrixHost.innerHTML = '<div class="empty-state">正在加载路由探测结果...</div>';
+        detailHost.innerHTML = '';
+        return;
+      }
+      const allTargets = Array.isArray(payload.targets) ? payload.targets : [];
+      const allNodes = Array.isArray(payload.nodes) ? payload.nodes : [];
+      const cells = Array.isArray(payload.cells) ? payload.cells : [];
+      const cellMap = new Map();
+      let activeCount = 0;
+      cells.forEach((c) => {
+        if (!c) return;
+        if (c.enabled) activeCount += 1;
+        cellMap.set(`${c.node_id}|${c.task_id}`, c);
+      });
+      document.getElementById('badge-route-probe').textContent = String(activeCount);
+
+      if (!allTargets.length) {
+        matrixHost.innerHTML = '<div class="empty-state">暂未配置路由探测目标，请前往「探针管理 → 路由探测」新增目标并勾选探针。</div>';
+        detailHost.innerHTML = '';
+        return;
+      }
+
+      const q = state.rpQuery.trim().toLowerCase();
+      const cellMatchesQuery = (node, target, cell) => {
+        if (!q) return true;
+        const parts = [
+          node.node_no, node.node_name, (node.locations || []).join(' '),
+          target.name, target.target,
+          cell ? cell.resolved_ip : '',
+          cell && Array.isArray(cell.asn_path) ? cell.asn_path.map((a) => `AS${a.asn} ${a.label || ''} ${a.carrier || ''} ${a.asn_org || ''}`).join(' ') : '',
+          cell && Array.isArray(cell.hops) ? cell.hops.map((h) => `${h.ip || ''} AS${h.asn || ''} ${h.carrier || ''} ${h.asn_org || ''} ${h.location || ''}`).join(' ') : '',
+        ];
+        return parts.join(' ').toLowerCase().includes(q);
+      };
+
+      const targets = allTargets.filter((t) => {
+        if (!q) return true;
+        if ([t.name, t.target].join(' ').toLowerCase().includes(q)) return true;
+        return allNodes.some((n) => cellMatchesQuery(n, t, cellMap.get(`${n.node_id}|${t.id}`)));
+      });
+      const nodes = allNodes.filter((n) => {
+        if (!q) return true;
+        if ([n.node_no, n.node_name, (n.locations || []).join(' ')].join(' ').toLowerCase().includes(q)) return true;
+        return targets.some((t) => cellMatchesQuery(n, t, cellMap.get(`${n.node_id}|${t.id}`)));
+      });
+
+      if (!targets.length || !nodes.length) {
+        matrixHost.innerHTML = '<div class="empty-state">当前筛选条件下没有匹配的路由探测结果</div>';
+        detailHost.innerHTML = '';
+        return;
+      }
+
+      const activePairs = [];
+      for (const n of nodes) {
+        for (const t of targets) {
+          const cell = cellMap.get(`${n.node_id}|${t.id}`);
+          if (cell && (cell.enabled || cell.available) && cellMatchesQuery(n, t, cell)) {
+            activePairs.push({ node: n, target: t, cell, key: `${n.node_id}|${t.id}` });
+          }
+        }
+      }
+
+      if (state.rpView === 'expanded') {
+        matrixHost.innerHTML = '';
+        if (!activePairs.length) {
+          detailHost.innerHTML = '<div class="empty-state">暂无已开启或已上报的路由探测记录</div>';
+          return;
+        }
+        detailHost.innerHTML = `<div class="rp-all-stack">${activePairs.map((p) => renderRouteProbeDetailCard(p.node, p.target, p.cell)).join('')}</div>`;
+        return;
+      }
+
+      // Ensure a valid selected cell for the detail inspector.
+      if (!state.rpSelectedKey || !activePairs.some((p) => p.key === state.rpSelectedKey)) {
+        const preferred = activePairs.find((p) => p.cell.available) || activePairs[0];
+        state.rpSelectedKey = preferred ? preferred.key : '';
+      }
+
+      const theadCols = targets.map((t) => {
+        const cycleMin = Math.max(1, Math.round((Number(t.cycle_sec) || 1800) / 60));
+        return `<th data-mcol="${escapeHTML(t.id)}">
+          <div class="target-hdr-title" title="${escapeHTML(t.name)}">
+            <span class="proto-badge tcp">TRACE</span>
+            <span>${escapeHTML(t.name)}</span>
+          </div>
+          <div class="target-hdr-addr mono" title="${escapeHTML(t.target || '')}">${escapeHTML(t.target || '-')}</div>
+          <div class="target-hdr-meta mono">每 ${cycleMin} 分钟 · ≤${Number(t.max_hops || 30)}跳</div>
+        </th>`;
+      }).join('');
+
+      const tbodyRows = nodes.map((node) => {
+        const tds = targets.map((t) => {
+          const key = `${node.node_id}|${t.id}`;
+          const cell = cellMap.get(key);
+          if (!cell || (!cell.enabled && !cell.available)) {
+            return `<td class="matrix-td empty" data-mrow="${escapeHTML(node.node_id)}" data-mcol="${escapeHTML(t.id)}">·</td>`;
+          }
+          const stale = !node.online || Boolean(cell.stale) || !cell.enabled;
+          const selected = state.rpSelectedKey === key;
+          const hasLat = typeof cell.total_latency_ms === 'number' && Number.isFinite(cell.total_latency_ms) && cell.total_latency_ms >= 0;
+          const latText = !cell.available ? '待采样' : (hasLat ? `${cell.total_latency_ms >= 100 ? cell.total_latency_ms.toFixed(0) : cell.total_latency_ms.toFixed(1)} ms` : '超时');
+          const latColor = !cell.available ? '#6e7681' : formatRouteLatencyColor(cell.total_latency_ms);
+          const hopBadge = cell.available
+            ? `<span class="loss-badge ${cell.reached ? 'ok' : 'warn'} mono">${Number(cell.hop_count || 0)}跳</span>`
+            : '<span class="loss-badge muted">待测</span>';
+          const freshText = !cell.available ? '' : (stale ? (cell.enabled ? '过期' : '已关') : formatRelativeTime(cell.timestamp));
+          return `<td class="matrix-td" data-mrow="${escapeHTML(node.node_id)}" data-mcol="${escapeHTML(t.id)}">
+            <button type="button" class="rp-cell-btn${selected ? ' selected' : ''}${stale ? ' stale' : ''}" data-rp-select-key="${escapeHTML(key)}" title="点击查看逐跳 IP、延迟与 ASN 详情">
+              <div class="rp-cell-top">
+                <span class="probe-24h-rt"><span class="probe-24h-lat mono" style="color:${latColor}">${escapeHTML(latText)}</span>${hopBadge}</span>
+                <span class="fresh-mini mono">${escapeHTML(freshText)}</span>
+              </div>
+              <div class="rp-asn-chain">${cell.available ? renderASNPathPills(cell.asn_path, 4) : '<span class="asn-pill local">等待探针上报</span>'}</div>
+            </button>
+          </td>`;
+        }).join('');
+        return `<tr>
+          <th class="row-hdr" data-mrow="${escapeHTML(node.node_id)}">${renderNodeCell(node)}</th>
+          ${tds}
+        </tr>`;
+      }).join('');
+
+      matrixHost.innerHTML = `<div class="legend-row">
+        <span>点击矩阵中任意探针 × 目标单元格，下方立即展示完整逐跳 IP、延迟、ASN 与归属地</span>
+        <span class="legend-items">
+          <span class="asn-pill premium">精品/专线 ASN</span>
+          <span class="asn-pill cn">三大运营商</span>
+          <span class="asn-pill">国际/云商 ASN</span>
+        </span>
+      </div>
+      <div class="matrix-scroll" data-hover-matrix="1"><table class="matrix-table">
+        <thead><tr><th class="corner">探针 ↓ \\ 探测目标 →</th>${theadCols}</tr></thead>
+        <tbody>${tbodyRows}</tbody>
+      </table></div>`;
+
+      const selectedPair = activePairs.find((p) => p.key === state.rpSelectedKey);
+      if (selectedPair) {
+        detailHost.innerHTML = renderRouteProbeDetailCard(selectedPair.node, selectedPair.target, selectedPair.cell);
+      } else {
+        detailHost.innerHTML = '<div class="empty-state" style="margin-top:10px;">请在上方矩阵中点击任意已开启的单元格查看逐跳路由详情</div>';
+      }
+    }
+
+    async function runMonitorRouteProbeNow(nodeID, taskID) {
+      const key = `${nodeID}|${taskID}`;
+      if (state.rpRunningKey) return;
+      state.rpRunningKey = key;
+      renderRouteProbeTab();
+      setStatusBar(`正在通过探针 #${nodeID} 执行路由探测并解析 ASN...`, '');
+      try {
+        const res = await fetch('/mng/api/probe/route-probe/run', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ node_id: nodeID, task_id: taskID }),
+        });
+        if (res.status === 401) { location.href = '/mng'; return; }
+        const data = await res.json();
+        if (!res.ok) throw new Error((data && data.error) || ('HTTP ' + res.status));
+        await fetchRouteProbe();
+        setStatusBar(`探针 #${nodeID} 路由探测完成`, 'ok');
+        updateSyncTime();
+      } catch (err) {
+        setStatusBar(`路由探测失败：${err && err.message ? err.message : err}`, 'err');
+      } finally {
+        state.rpRunningKey = '';
+        renderRouteProbeTab();
+      }
+    }
+
     /* ================= Tab 4: Network Interconnection (Mesh) Matrix ================= */
     function formatDayDate(tsMS) {
       const d = new Date(tsMS);
@@ -1095,6 +1452,16 @@
       if (state.activeTab === 'network') renderNetworkMatrixTab();
     }
 
+    async function fetchRouteProbe() {
+      const data = await requestJSON('/mng/api/monitor/route-probe');
+      state.rpData = data;
+      state.rpLoaded = true;
+      let active = 0;
+      (Array.isArray(data.cells) ? data.cells : []).forEach((c) => { if (c && c.enabled) active += 1; });
+      document.getElementById('badge-route-probe').textContent = String(active);
+      if (state.activeTab === 'route-probe') renderRouteProbeTab();
+    }
+
     async function fetchMesh() {
       const data = await requestJSON('/mng/api/monitor/mesh?period=' + encodeURIComponent(state.meshPeriod));
       state.meshData = data;
@@ -1111,11 +1478,13 @@
     async function refreshActive(all) {
       try {
         if (all) {
-          await Promise.all([fetchOverview(), fetchNetworkMatrix(), fetchMesh()]);
+          await Promise.all([fetchOverview(), fetchNetworkMatrix(), fetchRouteProbe(), fetchMesh()]);
         } else if (state.activeTab === 'resources' || state.activeTab === 'netproc') {
           await fetchOverview();
         } else if (state.activeTab === 'network') {
           await fetchNetworkMatrix();
+        } else if (state.activeTab === 'route-probe') {
+          await fetchRouteProbe();
         } else if (state.activeTab === 'mesh') {
           await fetchMesh();
         }
@@ -1129,7 +1498,7 @@
     }
 
     function switchTab(tab) {
-      if (!['resources', 'netproc', 'network', 'mesh'].includes(tab)) tab = 'resources';
+      if (!['resources', 'netproc', 'network', 'route-probe', 'mesh'].includes(tab)) tab = 'resources';
       state.activeTab = tab;
       document.querySelectorAll('.tab').forEach((btn) => btn.classList.toggle('active', btn.getAttribute('data-tab') === tab));
       document.querySelectorAll('.section').forEach((sec) => sec.classList.toggle('active', sec.id === 'section-' + tab));
@@ -1137,6 +1506,10 @@
       if (tab === 'netproc') renderNetProcTab();
       if (tab === 'network') {
         if (state.netLoaded) renderNetworkMatrixTab();
+        else void refreshActive(false);
+      }
+      if (tab === 'route-probe') {
+        if (state.rpLoaded) renderRouteProbeTab();
         else void refreshActive(false);
       }
       if (tab === 'mesh') {
@@ -1204,6 +1577,7 @@
     }
 
     bindMatrixInteractions(document.getElementById('network-matrix-container'));
+    bindMatrixInteractions(document.getElementById('rp-matrix-container'));
     bindMatrixInteractions(document.getElementById('mesh-matrix-container'));
     document.addEventListener('scroll', hideTooltip, true);
 
@@ -1241,6 +1615,28 @@
       });
     });
 
+    document.getElementById('rp-search').addEventListener('input', (e) => { state.rpQuery = e.target.value; renderRouteProbeTab(); });
+    document.querySelectorAll('[data-rp-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.rpView = btn.getAttribute('data-rp-view') || 'matrix';
+        document.querySelectorAll('[data-rp-view]').forEach((b) => b.classList.toggle('active', b === btn));
+        renderRouteProbeTab();
+      });
+    });
+    document.getElementById('rp-matrix-container').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-rp-select-key]');
+      if (!btn) return;
+      state.rpSelectedKey = String(btn.getAttribute('data-rp-select-key') || '').trim();
+      renderRouteProbeTab();
+    });
+    document.getElementById('rp-detail-container').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-rp-run-node]');
+      if (!btn) return;
+      const nodeID = String(btn.getAttribute('data-rp-run-node') || '').trim();
+      const taskID = String(btn.getAttribute('data-rp-run-task') || '').trim();
+      if (nodeID && taskID) void runMonitorRouteProbeNow(nodeID, taskID);
+    });
+
     document.querySelectorAll('.mesh-period-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const next = btn.getAttribute('data-mesh-period') || '24h';
@@ -1275,7 +1671,7 @@
 
     (async function init() {
       const hashTab = String(location.hash || '').replace(/^#/, '').trim();
-      if (['resources', 'netproc', 'network', 'mesh'].includes(hashTab)) {
+      if (['resources', 'netproc', 'network', 'route-probe', 'mesh'].includes(hashTab)) {
         switchTab(hashTab);
       }
       await refreshActive(true);
@@ -1285,7 +1681,7 @@
         }
       }, 5000);
       setInterval(() => {
-        if (!document.hidden && state.autoRefresh && (state.activeTab === 'network' || state.activeTab === 'mesh')) {
+        if (!document.hidden && state.autoRefresh && (state.activeTab === 'network' || state.activeTab === 'route-probe' || state.activeTab === 'mesh')) {
           void refreshActive(false);
         }
       }, 30000);

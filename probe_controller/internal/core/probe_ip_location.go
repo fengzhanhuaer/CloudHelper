@@ -1,11 +1,14 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -13,9 +16,18 @@ import (
 
 const probeIPLocationCacheTTL = 24 * time.Hour
 
+type probeIPMeta struct {
+	Label   string
+	Carrier string
+	ASN     int
+	ASNOrg  string
+}
+
 type probeIPLocationCacheItem struct {
 	Label     string
 	Carrier   string
+	ASN       int
+	ASNOrg    string
 	ExpiresAt time.Time
 }
 
@@ -158,9 +170,17 @@ func getCachedProbeIPLocation(ip string) string {
 }
 
 func getCachedProbeIPMeta(ip string) (string, string, bool) {
+	meta, ok := getCachedProbeIPMetaFull(ip)
+	if !ok {
+		return "", "", false
+	}
+	return meta.Label, meta.Carrier, true
+}
+
+func getCachedProbeIPMetaFull(ip string) (probeIPMeta, bool) {
 	key := strings.TrimSpace(ip)
 	if key == "" {
-		return "", "", false
+		return probeIPMeta{}, false
 	}
 	now := time.Now()
 
@@ -168,15 +188,20 @@ func getCachedProbeIPMeta(ip string) (string, string, bool) {
 	item, ok := probeIPLocationCache.data[key]
 	probeIPLocationCache.mu.RUnlock()
 	if !ok {
-		return "", "", false
+		return probeIPMeta{}, false
 	}
 	if now.After(item.ExpiresAt) {
 		probeIPLocationCache.mu.Lock()
 		delete(probeIPLocationCache.data, key)
 		probeIPLocationCache.mu.Unlock()
-		return "", "", false
+		return probeIPMeta{}, false
 	}
-	return strings.TrimSpace(item.Label), strings.TrimSpace(item.Carrier), true
+	return probeIPMeta{
+		Label:   strings.TrimSpace(item.Label),
+		Carrier: strings.TrimSpace(item.Carrier),
+		ASN:     item.ASN,
+		ASNOrg:  strings.TrimSpace(item.ASNOrg),
+	}, true
 }
 
 func setCachedProbeIPLocation(ip string, label string) {
@@ -184,16 +209,40 @@ func setCachedProbeIPLocation(ip string, label string) {
 }
 
 func setCachedProbeIPMeta(ip string, label string, carrier string) {
+	setCachedProbeIPMetaFull(ip, probeIPMeta{
+		Label:   label,
+		Carrier: carrier,
+	})
+}
+
+func setCachedProbeIPMetaFull(ip string, meta probeIPMeta) {
 	key := strings.TrimSpace(ip)
-	value := strings.TrimSpace(label)
-	carrierVal := strings.TrimSpace(carrier)
-	if key == "" || (value == "" && carrierVal == "") {
+	value := strings.TrimSpace(meta.Label)
+	carrierVal := strings.TrimSpace(meta.Carrier)
+	orgVal := strings.TrimSpace(meta.ASNOrg)
+	if key == "" || (value == "" && carrierVal == "" && meta.ASN <= 0 && orgVal == "") {
 		return
 	}
 	probeIPLocationCache.mu.Lock()
+	existing := probeIPLocationCache.data[key]
+	if value == "" {
+		value = existing.Label
+	}
+	if carrierVal == "" {
+		carrierVal = existing.Carrier
+	}
+	asnVal := meta.ASN
+	if asnVal <= 0 {
+		asnVal = existing.ASN
+	}
+	if orgVal == "" {
+		orgVal = existing.ASNOrg
+	}
 	probeIPLocationCache.data[key] = probeIPLocationCacheItem{
 		Label:     value,
 		Carrier:   carrierVal,
+		ASN:       asnVal,
+		ASNOrg:    orgVal,
 		ExpiresAt: time.Now().Add(probeIPLocationCacheTTL),
 	}
 	probeIPLocationCache.mu.Unlock()
@@ -262,24 +311,86 @@ func queryProbeIPLocation(ip string) string {
 }
 
 func queryProbeIPMeta(ip string) (string, string) {
+	meta := queryProbeIPMetaFull(ip)
+	if strings.TrimSpace(meta.Label) == "" {
+		meta.Label = "未知"
+	}
+	return meta.Label, meta.Carrier
+}
+
+func lookupProbeIPMetaWithASN(ip string) probeIPMeta {
 	targetIP := strings.TrimSpace(ip)
 	if targetIP == "" {
-		return "", ""
+		return probeIPMeta{}
+	}
+	if localLabel := detectLocalProbeIPLocation(targetIP); localLabel != "" {
+		return probeIPMeta{
+			Label:   localLabel,
+			Carrier: localLabel,
+		}
+	}
+	if cached, ok := getCachedProbeIPMetaFull(targetIP); ok && (cached.ASN > 0 || cached.Label != "" && cached.Label != "未知") {
+		if cached.ASN > 0 {
+			return cached
+		}
+		// If cached from older IP location query without ASN, try lightweight Cymru DNS ASN enrichment.
+		if asn, org, cc := lookupCymruDNSASN(targetIP); asn > 0 {
+			cached.ASN = asn
+			if cached.ASNOrg == "" {
+				cached.ASNOrg = org
+			}
+			if cached.Carrier == "" {
+				cached.Carrier = formatProbeCarrierLabel(asn, "", org)
+			}
+			if (cached.Label == "" || cached.Label == "未知") && cc != "" {
+				cached.Label = cc
+			}
+			setCachedProbeIPMetaFull(targetIP, cached)
+		}
+		return cached
+	}
+
+	meta := queryProbeIPMetaFull(targetIP)
+	if meta.ASN <= 0 {
+		if asn, org, cc := lookupCymruDNSASN(targetIP); asn > 0 {
+			meta.ASN = asn
+			if meta.ASNOrg == "" {
+				meta.ASNOrg = org
+			}
+			if meta.Carrier == "" {
+				meta.Carrier = formatProbeCarrierLabel(asn, "", org)
+			}
+			if (meta.Label == "" || meta.Label == "未知") && cc != "" {
+				meta.Label = cc
+			}
+		}
+	}
+	if strings.TrimSpace(meta.Label) == "" {
+		meta.Label = "未知"
+	}
+	setCachedProbeIPMetaFull(targetIP, meta)
+	return meta
+}
+
+func queryProbeIPMetaFull(ip string) probeIPMeta {
+	targetIP := strings.TrimSpace(ip)
+	if targetIP == "" {
+		return probeIPMeta{}
 	}
 
 	req, err := http.NewRequest(http.MethodGet, "https://ipwho.is/"+url.PathEscape(targetIP), nil)
 	if err != nil {
-		return "未知", ""
+		return probeIPMeta{Label: "未知"}
 	}
 	resp, err := probeIPLocationHTTPClient.Do(req)
 	if err != nil {
-		return "未知", ""
+		return probeIPMeta{Label: "未知"}
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "未知", ""
+		return probeIPMeta{Label: "未知"}
 	}
 
 	var parsed struct {
@@ -295,10 +406,10 @@ func queryProbeIPMeta(ip string) (string, string) {
 		} `json:"connection"`
 	}
 	if err := json.Unmarshal(body, &parsed); err != nil {
-		return "未知", ""
+		return probeIPMeta{Label: "未知"}
 	}
 	if !parsed.Success {
-		return "未知", ""
+		return probeIPMeta{Label: "未知"}
 	}
 
 	parts := make([]string, 0, 3)
@@ -326,8 +437,87 @@ func queryProbeIPMeta(ip string) (string, string) {
 	if rawISP == "" {
 		rawISP = strings.TrimSpace(parsed.ISP)
 	}
+	asnOrg := strings.TrimSpace(parsed.Connection.Org)
+	if asnOrg == "" {
+		asnOrg = rawISP
+	}
 	carrier := formatProbeCarrierLabel(parsed.Connection.ASN, rawISP, parsed.Connection.Org)
-	return location, carrier
+	return probeIPMeta{
+		Label:   location,
+		Carrier: carrier,
+		ASN:     parsed.Connection.ASN,
+		ASNOrg:  asnOrg,
+	}
+}
+
+func lookupCymruDNSASN(rawIP string) (int, string, string) {
+	parsed := net.ParseIP(strings.TrimSpace(rawIP))
+	if parsed == nil {
+		return 0, "", ""
+	}
+	queryHost := ""
+	if ip4 := parsed.To4(); ip4 != nil {
+		queryHost = fmt.Sprintf("%d.%d.%d.%d.origin.asn.cymru.com", ip4[3], ip4[2], ip4[1], ip4[0])
+	} else {
+		ip16 := parsed.To16()
+		if ip16 == nil {
+			return 0, "", ""
+		}
+		nibbles := make([]string, 0, 32)
+		for i := len(ip16) - 1; i >= 0; i-- {
+			nibbles = append(nibbles, fmt.Sprintf("%x", ip16[i]&0x0f))
+			nibbles = append(nibbles, fmt.Sprintf("%x", (ip16[i]>>4)&0x0f))
+		}
+		queryHost = strings.Join(nibbles, ".") + ".origin6.asn.cymru.com"
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	txts, err := net.DefaultResolver.LookupTXT(ctx, queryHost)
+	if err != nil || len(txts) == 0 {
+		return 0, "", ""
+	}
+	asn, cc := parseCymruOriginTXT(txts[0])
+	if asn <= 0 {
+		return 0, "", cc
+	}
+	org := ""
+	asCtx, asCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer asCancel()
+	if asTxts, asErr := net.DefaultResolver.LookupTXT(asCtx, fmt.Sprintf("AS%d.asn.cymru.com", asn)); asErr == nil && len(asTxts) > 0 {
+		org = parseCymruASNameTXT(asTxts[0])
+	}
+	return asn, org, cc
+}
+
+func parseCymruOriginTXT(txt string) (int, string) {
+	// Format: "4134 | 202.97.0.0/16 | CN | apnic | 1996-05-01"
+	parts := strings.Split(txt, "|")
+	if len(parts) < 1 {
+		return 0, ""
+	}
+	asnFields := strings.Fields(strings.TrimSpace(parts[0]))
+	if len(asnFields) == 0 {
+		return 0, ""
+	}
+	asn, err := strconv.Atoi(asnFields[0])
+	if err != nil || asn <= 0 {
+		return 0, ""
+	}
+	cc := ""
+	if len(parts) >= 3 {
+		cc = strings.TrimSpace(parts[2])
+	}
+	return asn, cc
+}
+
+func parseCymruASNameTXT(txt string) string {
+	// Format: "4134 | CN | apnic | 1996-05-01 | CHINANET-BACKBONE No.31,Jin-rong Street, CN"
+	parts := strings.Split(txt, "|")
+	if len(parts) < 5 {
+		return ""
+	}
+	return strings.TrimSpace(parts[4])
 }
 
 func formatProbeCarrierLabel(asn int, isp string, org string) string {
@@ -362,6 +552,44 @@ func formatProbeCarrierLabel(asn int, isp string, org string) string {
 		return "华为云"
 	case 13335:
 		return "Cloudflare"
+	case 174:
+		return "Cogent"
+	case 1299:
+		return "Arelion"
+	case 2914:
+		return "NTT"
+	case 3257:
+		return "GTT"
+	case 3356:
+		return "Lumen"
+	case 3491:
+		return "PCCW"
+	case 4637:
+		return "Telstra"
+	case 4760:
+		return "HKT"
+	case 6453:
+		return "TATA"
+	case 6762:
+		return "Sparkle"
+	case 6939:
+		return "Hurricane Electric"
+	case 7473:
+		return "Singtel"
+	case 8075:
+		return "Microsoft"
+	case 15169:
+		return "Google"
+	case 16509:
+		return "AWS"
+	case 2497:
+		return "IIJ"
+	case 3462:
+		return "HiNet"
+	case 4766:
+		return "KT"
+	case 9318:
+		return "SKB"
 	}
 
 	combined := strings.ToLower(strings.TrimSpace(isp) + " " + strings.TrimSpace(org))

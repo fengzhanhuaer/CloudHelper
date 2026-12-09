@@ -78,6 +78,44 @@ type mngMonitorNetworkMatrixPayload struct {
 	Cells       []mngMonitorNetworkMatrixCell `json:"cells"`
 }
 
+type mngMonitorRouteProbeTargetMeta struct {
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Target    string   `json:"target"`
+	MaxHops   int      `json:"max_hops"`
+	TimeoutMS int      `json:"timeout_ms"`
+	CycleSec  int      `json:"cycle_sec"`
+	Enabled   bool     `json:"enabled"`
+	NodeIDs   []string `json:"node_ids"`
+}
+
+type mngMonitorRouteProbeCell struct {
+	NodeID         string                       `json:"node_id"`
+	TaskID         string                       `json:"task_id"`
+	Enabled        bool                         `json:"enabled"`
+	Available      bool                         `json:"available"`
+	Stale          bool                         `json:"stale"`
+	OK             bool                         `json:"ok"`
+	Reached        bool                         `json:"reached"`
+	Target         string                       `json:"target,omitempty"`
+	ResolvedIP     string                       `json:"resolved_ip,omitempty"`
+	IPFamily       string                       `json:"ip_family,omitempty"`
+	Method         string                       `json:"method,omitempty"`
+	HopCount       int                          `json:"hop_count"`
+	TotalLatencyMS float64                      `json:"total_latency_ms"`
+	Timestamp      string                       `json:"timestamp,omitempty"`
+	Error          string                       `json:"error,omitempty"`
+	ASNPath        []probeRouteProbeASNPathItem `json:"asn_path,omitempty"`
+	Hops           []probeRouteProbeHop         `json:"hops,omitempty"`
+}
+
+type mngMonitorRouteProbePayload struct {
+	GeneratedAt string                           `json:"generated_at"`
+	Targets     []mngMonitorRouteProbeTargetMeta `json:"targets"`
+	Nodes       []mngMonitorNetworkMatrixNode    `json:"nodes"`
+	Cells       []mngMonitorRouteProbeCell       `json:"cells"`
+}
+
 func mngMonitorPageHandler(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/mng/monitor" {
 		http.NotFound(w, r)
@@ -116,6 +154,14 @@ func mngMonitorNetworkMatrixHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, buildMngMonitorNetworkMatrix())
+}
+
+func mngMonitorRouteProbeHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	writeJSON(w, http.StatusOK, buildMngMonitorRouteProbePayload())
 }
 
 func buildMngMonitorOverviewItems() []mngMonitorProbeOverviewItem {
@@ -371,6 +417,138 @@ func buildMngMonitorNetworkMatrix() mngMonitorNetworkMatrixPayload {
 					if cell.Error == "" && len(latestRec.Results) > 0 {
 						cell.Error = strings.TrimSpace(latestRec.Results[0].Error)
 					}
+					if window, ok := taskStaleWindow[target.ID]; ok {
+						cell.Stale = !node.Online || now.Sub(ts) > window
+					}
+				}
+			}
+			out.Cells = append(out.Cells, cell)
+		}
+	}
+
+	return out
+}
+
+func buildMngMonitorRouteProbePayload() mngMonitorRouteProbePayload {
+	now := time.Now().UTC()
+	out := mngMonitorRouteProbePayload{
+		GeneratedAt: now.Format(time.RFC3339),
+		Targets:     []mngMonitorRouteProbeTargetMeta{},
+		Nodes:       []mngMonitorNetworkMatrixNode{},
+		Cells:       []mngMonitorRouteProbeCell{},
+	}
+	if ProbeStore == nil {
+		return out
+	}
+
+	ProbeStore.mu.RLock()
+	rawNodes := loadProbeNodesLocked()
+	rawTasks := loadProbeRouteProbeTasksLocked()
+	ProbeStore.mu.RUnlock()
+
+	taskStaleWindow := make(map[string]time.Duration, len(rawTasks))
+	taskAssignedNodes := make(map[string]map[string]bool, len(rawTasks))
+	for _, task := range rawTasks {
+		taskID := strings.TrimSpace(task.ID)
+		if taskID == "" {
+			continue
+		}
+		assigned := make(map[string]bool, len(task.NodeIDs))
+		for _, id := range task.NodeIDs {
+			if clean := normalizeProbeNodeID(id); clean != "" {
+				assigned[clean] = true
+			}
+		}
+		taskAssignedNodes[taskID] = assigned
+		taskStaleWindow[taskID] = time.Duration(2*normalizeProbeRouteProbeCycleSec(task.CycleSec))*time.Second + 2*time.Minute
+		out.Targets = append(out.Targets, mngMonitorRouteProbeTargetMeta{
+			ID:        taskID,
+			Name:      firstNonEmptyNetworkMonitor(normalizeProbeRouteProbeTaskName(task.Name), task.Target),
+			Target:    task.Target,
+			MaxHops:   normalizeProbeRouteProbeMaxHops(task.MaxHops),
+			TimeoutMS: normalizeProbeRouteProbeTimeoutMS(task.TimeoutMS),
+			CycleSec:  normalizeProbeRouteProbeCycleSec(task.CycleSec),
+			Enabled:   task.Enabled,
+			NodeIDs:   append([]string{}, task.NodeIDs...),
+		})
+	}
+	sort.Slice(out.Targets, func(i, j int) bool {
+		if out.Targets[i].Name != out.Targets[j].Name {
+			return out.Targets[i].Name < out.Targets[j].Name
+		}
+		return out.Targets[i].ID < out.Targets[j].ID
+	})
+
+	for _, node := range rawNodes {
+		nodeID := normalizeProbeNodeID(strconv.Itoa(node.NodeNo))
+		if nodeID == "" {
+			continue
+		}
+		rt, _ := getProbeRuntime(nodeID)
+		v4Carrier, v6Carrier := dashboardProbeRuntimeCarriers(rt)
+		out.Nodes = append(out.Nodes, mngMonitorNetworkMatrixNode{
+			NodeID:       nodeID,
+			NodeNo:       node.NodeNo,
+			NodeName:     strings.TrimSpace(node.NodeName),
+			NodeKind:     normalizeProbeNodeKind(node.NodeKind),
+			TargetSystem: strings.TrimSpace(node.TargetSystem),
+			Online:       rt.Online,
+			Locations:    dashboardProbeRuntimeLocations(rt),
+			IPv4Carrier:  v4Carrier,
+			IPv6Carrier:  v6Carrier,
+		})
+	}
+	sort.Slice(out.Nodes, func(i, j int) bool {
+		if out.Nodes[i].NodeNo != out.Nodes[j].NodeNo {
+			return out.Nodes[i].NodeNo < out.Nodes[j].NodeNo
+		}
+		return out.Nodes[i].NodeName < out.Nodes[j].NodeName
+	})
+
+	if len(out.Targets) == 0 || len(out.Nodes) == 0 {
+		return out
+	}
+
+	latestList := loadProbeRouteProbeLatestResultsByNodeTask()
+	latestByKey := make(map[string]probeRouteProbeResultRecord, len(latestList))
+	for _, rec := range latestList {
+		key := normalizeProbeNodeID(rec.NodeID) + "|" + strings.TrimSpace(rec.TaskID)
+		latestByKey[key] = rec
+	}
+
+	for _, node := range out.Nodes {
+		for _, target := range out.Targets {
+			assigned := taskAssignedNodes[target.ID][node.NodeID] && target.Enabled
+			rec, hasLatest := latestByKey[node.NodeID+"|"+target.ID]
+			if !assigned && !hasLatest {
+				continue
+			}
+			cell := mngMonitorRouteProbeCell{
+				NodeID:         node.NodeID,
+				TaskID:         target.ID,
+				Enabled:        assigned,
+				Target:         target.Target,
+				TotalLatencyMS: -1,
+			}
+			if hasLatest {
+				ts := probeRouteProbeResultTimestamp(rec)
+				cell.Available = len(rec.Hops) > 0 || strings.TrimSpace(rec.Error) != ""
+				cell.OK = rec.OK
+				cell.Reached = rec.Reached
+				cell.ResolvedIP = strings.TrimSpace(rec.ResolvedIP)
+				cell.IPFamily = strings.TrimSpace(rec.IPFamily)
+				cell.Method = strings.TrimSpace(rec.Method)
+				cell.HopCount = len(rec.Hops)
+				cell.TotalLatencyMS = rec.TotalLatencyMS
+				cell.Error = strings.TrimSpace(rec.Error)
+				cell.Hops = rec.Hops
+				if len(rec.ASNPath) > 0 {
+					cell.ASNPath = rec.ASNPath
+				} else if len(rec.Hops) > 0 {
+					cell.ASNPath = buildProbeRouteProbeASNPath(rec.Hops)
+				}
+				if !ts.IsZero() {
+					cell.Timestamp = ts.UTC().Format(time.RFC3339)
 					if window, ok := taskStaleWindow[target.ID]; ok {
 						cell.Stale = !node.Online || now.Sub(ts) > window
 					}

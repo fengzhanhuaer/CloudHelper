@@ -305,6 +305,47 @@ var probeNetworkMonitorWaiters = struct {
 	data map[string]chan probeNetworkMonitorResultMessage
 }{data: make(map[string]chan probeNetworkMonitorResultMessage)}
 
+type probeRouteProbeCommand struct {
+	Type            string                      `json:"type"`
+	RequestID       string                      `json:"request_id,omitempty"`
+	TaskID          string                      `json:"task_id,omitempty"`
+	Target          string                      `json:"target,omitempty"`
+	MaxHops         int                         `json:"max_hops,omitempty"`
+	TimeoutMS       int                         `json:"timeout_ms,omitempty"`
+	RouteProbeTasks []probeRouteProbeTaskRecord `json:"route_probe_tasks,omitempty"`
+	Timestamp       string                      `json:"timestamp"`
+}
+
+type probeRouteProbeResultMessage struct {
+	Type           string               `json:"type"`
+	RequestID      string               `json:"request_id,omitempty"`
+	TaskID         string               `json:"task_id,omitempty"`
+	NodeID         string               `json:"node_id"`
+	Target         string               `json:"target"`
+	ResolvedIP     string               `json:"resolved_ip,omitempty"`
+	IPFamily       string               `json:"ip_family,omitempty"`
+	Method         string               `json:"method,omitempty"`
+	Reached        bool                 `json:"reached"`
+	HopCount       int                  `json:"hop_count"`
+	TotalLatencyMS float64              `json:"total_latency_ms"`
+	Hops           []probeRouteProbeHop `json:"hops,omitempty"`
+	OK             bool                 `json:"ok"`
+	Error          string               `json:"error,omitempty"`
+	MaxHops        int                  `json:"max_hops,omitempty"`
+	TimeoutMS      int                  `json:"timeout_ms,omitempty"`
+	CycleSec       int                  `json:"cycle_sec,omitempty"`
+	StartedAt      string               `json:"started_at,omitempty"`
+	FinishedAt     string               `json:"finished_at,omitempty"`
+	Timestamp      string               `json:"timestamp,omitempty"`
+}
+
+var probeRouteProbeRequestSeq atomic.Uint64
+
+var probeRouteProbeWaiters = struct {
+	mu   sync.Mutex
+	data map[string]chan probeRouteProbeResultRecord
+}{data: make(map[string]chan probeRouteProbeResultRecord)}
+
 var probeShellExecRequestSeq atomic.Uint64
 
 var probeShellExecWaiters = struct {
@@ -335,6 +376,7 @@ func registerProbeSession(nodeID string, stream net.Conn) *probeSession {
 		})
 		dispatchCurrentProbeInfoBoxRevision(s)
 		dispatchProbeNetworkMonitorTasksForNode(nodeID)
+		dispatchProbeRouteProbeTasksForNode(nodeID)
 		// A node may have missed authorization changes while disconnected.
 		// Refresh this session without waiting for any other node to be online.
 		dispatchProbeRouteConfigSyncToNodes([]string{nodeID}, "")
@@ -1155,6 +1197,161 @@ func dispatchProbeNetworkMonitorTasksForNode(nodeID string) {
 	ProbeStore.mu.RUnlock()
 	if err := dispatchProbeNetworkMonitorTasks(normalizedID, tasks); err != nil {
 		logControllerWarnf("failed to dispatch network monitor tasks: node=%s err=%v", normalizedID, err)
+	}
+}
+
+func newProbeRouteProbeRequestID(nodeID string) string {
+	seq := probeRouteProbeRequestSeq.Add(1)
+	return fmt.Sprintf("rp-%s-%d-%d", normalizeProbeNodeID(nodeID), time.Now().UTC().UnixNano(), seq)
+}
+
+func dispatchProbeRouteProbeTasks(nodeID string, tasks []probeRouteProbeTaskRecord) error {
+	normalizedID := normalizeProbeNodeID(nodeID)
+	if normalizedID == "" {
+		return fmt.Errorf("node_id is required")
+	}
+	session, ok := getProbeSession(normalizedID)
+	if !ok {
+		return fmt.Errorf("probe is offline")
+	}
+	cmd := probeRouteProbeCommand{
+		Type:            "route_probe_tasks",
+		RouteProbeTasks: tasks,
+		Timestamp:       time.Now().UTC().Format(time.RFC3339),
+	}
+	if err := session.writeJSON(cmd); err != nil {
+		unregisterProbeSession(normalizedID, session)
+		return err
+	}
+	return nil
+}
+
+func dispatchProbeRouteProbeTasksForNode(nodeID string) {
+	if ProbeStore == nil {
+		return
+	}
+	normalizedID := normalizeProbeNodeID(nodeID)
+	if normalizedID == "" {
+		return
+	}
+	ProbeStore.mu.RLock()
+	tasks := probeRouteProbeTasksForNodeLocked(normalizedID)
+	ProbeStore.mu.RUnlock()
+	if err := dispatchProbeRouteProbeTasks(normalizedID, tasks); err != nil {
+		logControllerWarnf("failed to dispatch route probe tasks: node=%s err=%v", normalizedID, err)
+	}
+}
+
+func dispatchProbeRouteProbeTest(nodeID string, taskID string, target string, maxHops int, timeoutMS int) (probeRouteProbeResultRecord, error) {
+	normalizedID := normalizeProbeNodeID(nodeID)
+	if normalizedID == "" {
+		return probeRouteProbeResultRecord{}, fmt.Errorf("node_id is required")
+	}
+	cleanTarget, err := normalizeProbeRouteProbeTarget(target)
+	if err != nil {
+		return probeRouteProbeResultRecord{}, err
+	}
+	safeMaxHops := normalizeProbeRouteProbeMaxHops(maxHops)
+	safeTimeoutMS := normalizeProbeRouteProbeTimeoutMS(timeoutMS)
+
+	session, ok := getProbeSession(normalizedID)
+	if !ok {
+		return probeRouteProbeResultRecord{}, fmt.Errorf("probe is offline")
+	}
+
+	requestID := newProbeRouteProbeRequestID(normalizedID)
+	waiter := make(chan probeRouteProbeResultRecord, 1)
+	probeRouteProbeWaiters.mu.Lock()
+	probeRouteProbeWaiters.data[requestID] = waiter
+	probeRouteProbeWaiters.mu.Unlock()
+	defer func() {
+		probeRouteProbeWaiters.mu.Lock()
+		delete(probeRouteProbeWaiters.data, requestID)
+		probeRouteProbeWaiters.mu.Unlock()
+	}()
+
+	cmd := probeRouteProbeCommand{
+		Type:      "route_probe_test",
+		RequestID: requestID,
+		TaskID:    strings.TrimSpace(taskID),
+		Target:    cleanTarget,
+		MaxHops:   safeMaxHops,
+		TimeoutMS: safeTimeoutMS,
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+	if err := session.writeJSON(cmd); err != nil {
+		unregisterProbeSession(normalizedID, session)
+		return probeRouteProbeResultRecord{}, err
+	}
+
+	waitTimeout := time.Duration(safeMaxHops*safeTimeoutMS*2)*time.Millisecond + 18*time.Second
+	if waitTimeout < 25*time.Second {
+		waitTimeout = 25 * time.Second
+	}
+	if waitTimeout > 90*time.Second {
+		waitTimeout = 90 * time.Second
+	}
+	timer := time.NewTimer(waitTimeout)
+	defer timer.Stop()
+
+	select {
+	case record := <-waiter:
+		return record, nil
+	case <-timer.C:
+		return probeRouteProbeResultRecord{}, fmt.Errorf("probe route probe timeout")
+	}
+}
+
+func consumeProbeRouteProbeResult(result probeRouteProbeResultMessage) {
+	requestID := strings.TrimSpace(result.RequestID)
+	normalizedNodeID := normalizeProbeNodeID(result.NodeID)
+	var saved probeRouteProbeResultRecord
+	if normalizedNodeID != "" && ProbeStore != nil {
+		ProbeStore.mu.RLock()
+		nodeNo, nodeName := nodeNameByNodeIDLocked(normalizedNodeID)
+		ProbeStore.mu.RUnlock()
+
+		rec, err := appendProbeRouteProbeResult(probeRouteProbeResultRecord{
+			TaskID:         strings.TrimSpace(result.TaskID),
+			NodeID:         normalizedNodeID,
+			NodeNo:         nodeNo,
+			NodeName:       nodeName,
+			Target:         strings.TrimSpace(result.Target),
+			ResolvedIP:     strings.TrimSpace(result.ResolvedIP),
+			IPFamily:       strings.TrimSpace(result.IPFamily),
+			Method:         strings.TrimSpace(result.Method),
+			Reached:        result.Reached,
+			HopCount:       result.HopCount,
+			TotalLatencyMS: result.TotalLatencyMS,
+			Hops:           result.Hops,
+			OK:             result.OK,
+			Error:          strings.TrimSpace(result.Error),
+			MaxHops:        result.MaxHops,
+			TimeoutMS:      result.TimeoutMS,
+			CycleSec:       result.CycleSec,
+			StartedAt:      strings.TrimSpace(result.StartedAt),
+			FinishedAt:     strings.TrimSpace(result.FinishedAt),
+			Timestamp:      strings.TrimSpace(result.Timestamp),
+		})
+		if err != nil {
+			logControllerWarnf("failed to persist route probe result: %v", err)
+		}
+		saved = rec
+	}
+	if requestID != "" {
+		probeRouteProbeWaiters.mu.Lock()
+		waiter, ok := probeRouteProbeWaiters.data[requestID]
+		if ok {
+			delete(probeRouteProbeWaiters.data, requestID)
+		}
+		probeRouteProbeWaiters.mu.Unlock()
+		if !ok {
+			return
+		}
+		select {
+		case waiter <- saved:
+		default:
+		}
 	}
 }
 

@@ -158,6 +158,13 @@ func ProbeWSHandler(w http.ResponseWriter, r *http.Request) {
 			}
 			msg.NodeID = nodeID
 			consumeProbeNetworkMonitorResult(msg)
+		case "route_probe_result":
+			var msg probeRouteProbeResultMessage
+			if err := json.Unmarshal(raw, &msg); err != nil {
+				continue
+			}
+			msg.NodeID = nodeID
+			go consumeProbeRouteProbeResult(msg)
 		case "shell_exec_result":
 			var msg probeShellExecResultMessage
 			if err := json.Unmarshal(raw, &msg); err != nil {

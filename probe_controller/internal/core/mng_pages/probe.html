@@ -143,7 +143,7 @@
       .wrap { width:100%; margin:0; padding:12px; }
       .topbar { align-items:flex-start; flex-direction:column; }
       .panel { padding:10px; }
-      #section-list, #section-status, #section-network, #section-mesh { max-width:100%; overflow-x:auto; }
+      #section-list, #section-status, #section-network, #section-route-probe, #section-mesh { max-width:100%; overflow-x:auto; }
       .split, .form-grid { grid-template-columns:1fr; }
       .form-field.full { grid-column:auto; }
       .shell-terminal { min-height:280px; max-height:48vh; }
@@ -157,7 +157,7 @@
     <div class="topbar">
       <div>
         <h1>/mng/probe 探针管理</h1>
-        <p class="sub">子页签：探针列表（增删改升级）、探针状态、网络测试、互联探测、探针日志、探针 Shell。</p>
+        <p class="sub">子页签：探针列表（增删改升级）、探针状态、网络测试、路由探测、互联探测、探针日志、探针 Shell。</p>
       </div>
       <!-- mng-quick-nav -->
       <div>
@@ -172,6 +172,7 @@
       <button class="tab active" data-tab="list" type="button">探针列表</button>
       <button class="tab" data-tab="status" type="button">探针状态</button>
       <button class="tab" data-tab="network" type="button">网络测试</button>
+      <button class="tab" data-tab="route-probe" type="button">路由探测</button>
       <button class="tab" data-tab="mesh" type="button">互联探测</button>
       <button class="tab" data-tab="logs" type="button">探针日志</button>
       <button class="tab" data-tab="shell" type="button">探针 Shell</button>
@@ -258,6 +259,17 @@
         </div>
         <div id="network-summary" class="result-summary">正在加载网络测试网格...</div>
         <div id="network-matrix-wrap" class="mesh-matrix-wrap"></div>
+      </section>
+
+      <section id="section-route-probe" class="section">
+        <div class="mesh-toolbar">
+          <button id="btn-rp-add-target" class="btn primary" type="button">+ 新增探测目标</button>
+          <button id="btn-rp-refresh" class="btn" type="button">刷新网格与结果</button>
+          <a class="btn" href="/mng/monitor#route-probe" style="text-decoration:none;">路由探测结果面板 ↗</a>
+          <span class="mesh-note">横坐标为探测目标（单地址） · 纵坐标为探针 · 勾选即开启路由追踪并由主控解析 ASN</span>
+        </div>
+        <div id="route-probe-summary" class="result-summary">正在加载路由探测网格...</div>
+        <div id="route-probe-matrix-wrap" class="mesh-matrix-wrap"></div>
       </section>
 
       <section id="section-mesh" class="section">
@@ -473,6 +485,39 @@
     </div>
   </div>
 
+  <div id="route-probe-target-modal" class="modal-backdrop" hidden>
+    <div class="modal">
+      <h3 id="rp-target-modal-title">新增路由探测目标</h3>
+      <div class="form-grid">
+        <div class="form-field">
+          <label for="rp-target-name">目标名称</label>
+          <input id="rp-target-name" placeholder="例如：Cloudflare / 广州电信出口" />
+        </div>
+        <div class="form-field">
+          <label for="rp-target-cycle">探测周期（分钟，1-1440）</label>
+          <input id="rp-target-cycle" type="number" min="1" max="1440" value="30" />
+        </div>
+        <div class="form-field full">
+          <label for="rp-target-addr">目标 IP 或域名（单个地址）</label>
+          <input id="rp-target-addr" class="mono" placeholder="例如：1.1.1.1 或 2606:4700::1111 或 example.com" />
+          <div class="net-target-hint">支持 IPv4、IPv6 或域名；探针负责上报沿途 IP 与延迟，主控自动解析 ASN 与归属地。</div>
+        </div>
+        <div class="form-field">
+          <label for="rp-target-max-hops">最大跳数（5-64）</label>
+          <input id="rp-target-max-hops" type="number" min="5" max="64" value="30" />
+        </div>
+        <div class="form-field">
+          <label for="rp-target-timeout">单跳超时（ms，300-5000）</label>
+          <input id="rp-target-timeout" type="number" min="300" max="5000" value="1500" />
+        </div>
+      </div>
+      <div class="row" style="margin-top:12px; justify-content:flex-end;">
+        <button id="btn-rp-target-cancel" class="btn" type="button">取消</button>
+        <button id="btn-rp-target-save" class="btn primary" type="button">保存目标</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     const state = {
       activeTab: 'list',
@@ -500,6 +545,12 @@
       networkTasks: [],
       networkResults: [],
       networkPendingCells: new Set(),
+      routeProbeRunning: false,
+      editingRouteProbeTaskID: '',
+      routeProbeTasks: [],
+      routeProbeResults: [],
+      routeProbePendingCells: new Set(),
+      routeProbeTestingCells: new Set(),
       meshNodes: [],
       meshSelectedNodeIDs: new Set(),
       meshCycleSec: 900,
@@ -885,6 +936,9 @@
     function renderNetworkProbeChecks() {
       if (state.activeTab === 'network') {
         renderNetworkMatrix();
+      }
+      if (state.activeTab === 'route-probe') {
+        renderRouteProbeMatrix();
       }
     }
 
@@ -1447,6 +1501,339 @@
       });
       await refreshNetworkMonitor(true);
       setStatus('测试目标已删除并下发更新', 'ok');
+    }
+
+    function openRouteProbeTargetModal(task) {
+      const editing = Boolean(task && task.id);
+      state.editingRouteProbeTaskID = editing ? String(task.id).trim() : '';
+      document.getElementById('rp-target-modal-title').textContent = editing ? '编辑路由探测目标' : '新增路由探测目标';
+      document.getElementById('rp-target-name').value = editing ? String(task.name || '').trim() : '';
+      document.getElementById('rp-target-addr').value = editing ? String(task.target || '').trim() : '';
+      document.getElementById('rp-target-cycle').value = editing ? String(Math.max(1, Math.round(Number(task.cycle_sec || 1800) / 60))) : '30';
+      document.getElementById('rp-target-max-hops').value = editing ? String(task.max_hops || 30) : '30';
+      document.getElementById('rp-target-timeout').value = editing ? String(task.timeout_ms || 1500) : '1500';
+      document.getElementById('route-probe-target-modal').removeAttribute('hidden');
+      document.getElementById('rp-target-name').focus();
+    }
+
+    function closeRouteProbeTargetModal() {
+      state.editingRouteProbeTaskID = '';
+      document.getElementById('route-probe-target-modal').setAttribute('hidden', 'hidden');
+    }
+
+    function buildRouteProbeLatestCellMap() {
+      const map = new Map();
+      const rawItems = Array.isArray(state.routeProbeResults) ? state.routeProbeResults : [];
+      for (const report of rawItems) {
+        if (!report) continue;
+        const nodeID = String(report.node_id || report.node_no || '').trim();
+        const taskID = String(report.task_id || '').trim();
+        if (!nodeID || !taskID) continue;
+        const key = `${nodeID}|${taskID}`;
+        const prev = map.get(key);
+        if (!prev || networkResultTimeMs(report) >= networkResultTimeMs(prev)) {
+          map.set(key, report);
+        }
+      }
+      return map;
+    }
+
+    function summarizeRouteProbeCellLatest(report) {
+      if (!report) return null;
+      const hops = Array.isArray(report.hops) ? report.hops : [];
+      const asnPath = Array.isArray(report.asn_path) ? report.asn_path : [];
+      const timeStr = formatTime(report.timestamp);
+      const asnText = asnPath.length ? asnPath.map((a) => a.label || ('AS' + a.asn)).join(' → ') : '暂无 ASN';
+      if (!hops.length) {
+        return {
+          cls: 'bad',
+          text: report.error ? '探测失败' : '无数据',
+          title: `${report.error || '暂无路由数据'}\n时间: ${timeStr}`,
+        };
+      }
+      const lat = Number(report.total_latency_ms);
+      const latStr = Number.isFinite(lat) && lat >= 0 ? `${lat >= 100 ? lat.toFixed(0) : lat.toFixed(1)}ms` : '超时';
+      const cls = report.reached ? 'ok' : 'warn';
+      const statusText = report.reached ? '已到达' : '未到达';
+      return {
+        cls,
+        text: `${hops.length}跳 · ${latStr}`,
+        title: `状态: ${statusText}${report.resolved_ip ? ' (' + report.resolved_ip + ')' : ''}\n跳数: ${hops.length} · 延迟: ${latStr}\nASN 路径: ${asnText}\n时间: ${timeStr}`,
+      };
+    }
+
+    function renderRouteProbeMatrix() {
+      const wrap = document.getElementById('route-probe-matrix-wrap');
+      const summary = document.getElementById('route-probe-summary');
+      const tasks = Array.isArray(state.routeProbeTasks) ? state.routeProbeTasks : [];
+      const nodes = Array.isArray(state.nodes) ? state.nodes.slice().sort((a, b) => Number(a.node_no || 0) - Number(b.node_no || 0)) : [];
+
+      let enabledPairs = 0;
+      const nodeIDSet = new Set(nodes.map((n) => String(n.node_no || '').trim()).filter(Boolean));
+      for (const task of tasks) {
+        if (!task.enabled) continue;
+        const assigned = Array.isArray(task.node_ids) ? task.node_ids : [];
+        for (const id of assigned) {
+          if (nodeIDSet.has(String(id || '').trim())) enabledPairs += 1;
+        }
+      }
+      if (summary) {
+        summary.textContent = `探测目标 ${tasks.length} 个 · 探针 ${nodes.length} 个 · 已开启路由探测 ${enabledPairs} 项`;
+      }
+      if (!wrap) return;
+
+      if (!tasks.length) {
+        wrap.innerHTML = '<div style="padding:20px;text-align:center;" class="muted">暂未配置路由探测目标，点击上方「+ 新增探测目标」添加 IP 或域名目标</div>';
+        return;
+      }
+      if (!nodes.length) {
+        wrap.innerHTML = '<div style="padding:20px;text-align:center;" class="muted">暂无活跃探针，请先在「探针列表」中创建探针</div>';
+        return;
+      }
+
+      const latestMap = buildRouteProbeLatestCellMap();
+      const theadCols = tasks.map((task) => {
+        const taskID = String(task.id || '').trim();
+        const name = String(task.name || '').trim() || String(task.target || taskID);
+        const addr = String(task.target || '-').trim();
+        const cycleMin = Math.max(1, Math.round(Number(task.cycle_sec || 1800) / 60));
+        const encID = encodeURIComponent(taskID);
+        return `<th>
+          <div class="net-col-head">
+            <div class="net-col-title" title="${escapeHTML(name)}">
+              <span class="proto-badge tcp">TRACE</span>
+              <span class="net-col-title-text">${escapeHTML(name)}</span>
+            </div>
+            <div class="net-col-addr mono" title="${escapeHTML(addr)}">${escapeHTML(addr)}</div>
+            <div class="net-col-meta mono">周期 ${cycleMin}m · ≤${Number(task.max_hops || 30)}跳 · ${Number(task.timeout_ms || 1500)}ms</div>
+            <div class="mesh-axis-ops">
+              <button class="mesh-mini-btn" type="button" data-action="rp-col-toggle" data-task-id="${encID}" data-enabled="1" title="勾选该目标下的全部探针">全选</button>
+              <button class="mesh-mini-btn" type="button" data-action="rp-col-toggle" data-task-id="${encID}" data-enabled="0" title="取消该目标下的全部探针">清空</button>
+              <button class="mesh-mini-btn" type="button" data-action="rp-edit" data-task-id="${encID}" title="编辑探测目标">编辑</button>
+              <button class="mesh-mini-btn" type="button" data-action="rp-delete" data-task-id="${encID}" title="删除探测目标" style="color:#ff7b72;">删</button>
+            </div>
+          </div>
+        </th>`;
+      }).join('');
+
+      const tbodyRows = nodes.map((node) => {
+        const nodeID = String(node.node_no || '').trim();
+        const nodeName = String(node.node_name || `#${node.node_no}`).trim();
+        const online = nodeRuntimeOnline(node.node_no);
+        const cells = tasks.map((task) => {
+          const taskID = String(task.id || '').trim();
+          const encID = encodeURIComponent(taskID);
+          const assignedSet = new Set((Array.isArray(task.node_ids) ? task.node_ids : []).map((x) => String(x || '').trim()));
+          const checked = Boolean(task.enabled) && assignedSet.has(nodeID);
+          const cellKey = `${nodeID}|${taskID}`;
+          const busy = state.routeProbePendingCells.has(cellKey);
+          const testing = state.routeProbeTestingCells.has(cellKey);
+          const latest = checked ? summarizeRouteProbeCellLatest(latestMap.get(cellKey)) : null;
+          const latestHTML = checked
+            ? (latest
+              ? `<div class="mesh-latest"><div class="mesh-latest-row ${latest.cls}" title="${escapeHTML(latest.title)}">${escapeHTML(latest.text)}</div></div>`
+              : `<div class="mesh-latest"><div class="mesh-latest-row">待上报</div></div>`)
+            : '';
+          const runBtn = (checked && online)
+            ? `<button class="mesh-mini-btn" type="button" data-action="rp-run-now" data-node-id="${escapeHTML(nodeID)}" data-task-id="${encID}" ${testing ? 'disabled' : ''} title="立即执行一次路由探测" style="margin-top:3px;">${testing ? '探测中...' : '立即探测'}</button>`
+            : '';
+          return `<td class="mesh-cell${checked ? ' active-link' : ''}">
+            <label class="net-grid-chk${checked ? ' checked' : ''}${busy ? ' busy' : ''}" title="勾选即开启并下发，取消即停止">
+              <input type="checkbox" data-rp-grid-cell="1" data-node-id="${escapeHTML(nodeID)}" data-task-id="${escapeHTML(taskID)}" ${checked ? 'checked' : ''} ${busy ? 'disabled' : ''} />
+              <span>${checked ? '已启' : '关闭'}</span>
+            </label>
+            ${latestHTML}
+            ${runBtn}
+          </td>`;
+        }).join('');
+
+        return `<tr>
+          <th class="mesh-row-head">
+            <div class="mesh-node-title" title="#${escapeHTML(nodeID)} ${escapeHTML(nodeName)}">
+              <span class="mesh-dot${online ? ' online' : ''}"></span>
+              <span>#${escapeHTML(nodeID)} ${escapeHTML(nodeName)}</span>
+            </div>
+            <div class="mesh-axis-ops">
+              <button class="mesh-mini-btn" type="button" data-action="rp-row-toggle" data-node-id="${escapeHTML(nodeID)}" data-enabled="1" title="勾选该探针的全部目标">全选</button>
+              <button class="mesh-mini-btn" type="button" data-action="rp-row-toggle" data-node-id="${escapeHTML(nodeID)}" data-enabled="0" title="清空该探针的全部目标">清空</button>
+            </div>
+          </th>
+          ${cells}
+        </tr>`;
+      }).join('');
+
+      wrap.innerHTML = `<table class="mesh-matrix">
+        <thead><tr><th class="mesh-corner">探针 ↓ \\ 探测目标 →</th>${theadCols}</tr></thead>
+        <tbody>${tbodyRows}</tbody>
+      </table>`;
+
+      wrap.querySelectorAll('input[data-rp-grid-cell]').forEach((input) => {
+        input.addEventListener('change', () => {
+          const nodeID = String(input.getAttribute('data-node-id') || '').trim();
+          const taskID = String(input.getAttribute('data-task-id') || '').trim();
+          const enabled = input.checked === true;
+          toggleRouteProbeGridCell(taskID, nodeID, enabled).catch((err) => {
+            setStatus(`更新路由探测开关失败：${err.message || err}`, 'err');
+            renderRouteProbeMatrix();
+          });
+        });
+      });
+    }
+
+    async function toggleRouteProbeGridCell(taskID, nodeID, enabled) {
+      const cellKey = `${nodeID}|${taskID}`;
+      if (state.routeProbePendingCells.has(cellKey)) return;
+      state.routeProbePendingCells.add(cellKey);
+      renderRouteProbeMatrix();
+      try {
+        const payload = await requestJSON('/mng/api/probe/route-probe/task/toggle-nodes', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ task_id: taskID, node_id: nodeID, enabled }),
+        });
+        if (payload && payload.task) {
+          const idx = state.routeProbeTasks.findIndex((t) => String(t.id || '').trim() === taskID);
+          if (idx >= 0) state.routeProbeTasks[idx] = payload.task;
+        }
+        setStatus(`探针 #${nodeID} 已${enabled ? '开启' : '关闭'}路由探测并立即下发`, 'ok');
+      } finally {
+        state.routeProbePendingCells.delete(cellKey);
+        renderRouteProbeMatrix();
+      }
+    }
+
+    async function toggleRouteProbeColumn(taskID, enabled) {
+      const nodeIDs = (Array.isArray(state.nodes) ? state.nodes : []).map((n) => String(n.node_no || '').trim()).filter(Boolean);
+      if (!nodeIDs.length) return;
+      const payload = await requestJSON('/mng/api/probe/route-probe/task/toggle-nodes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ task_id: taskID, node_ids: nodeIDs, enabled }),
+      });
+      if (payload && payload.task) {
+        const idx = state.routeProbeTasks.findIndex((t) => String(t.id || '').trim() === taskID);
+        if (idx >= 0) state.routeProbeTasks[idx] = payload.task;
+      }
+      renderRouteProbeMatrix();
+      setStatus(`已${enabled ? '全选' : '清空'}该路由探测目标的全部探针并下发`, 'ok');
+    }
+
+    async function toggleRouteProbeRow(nodeID, enabled) {
+      const targets = Array.isArray(state.routeProbeTasks) ? state.routeProbeTasks : [];
+      if (!targets.length) return;
+      for (const task of targets) {
+        const taskID = String(task.id || '').trim();
+        const assigned = new Set((Array.isArray(task.node_ids) ? task.node_ids : []).map((x) => String(x || '').trim()));
+        const currentlyOn = Boolean(task.enabled) && assigned.has(nodeID);
+        if (currentlyOn === enabled) continue;
+        const payload = await requestJSON('/mng/api/probe/route-probe/task/toggle-nodes', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ task_id: taskID, node_id: nodeID, enabled }),
+        });
+        if (payload && payload.task) {
+          const idx = state.routeProbeTasks.findIndex((t) => String(t.id || '').trim() === taskID);
+          if (idx >= 0) state.routeProbeTasks[idx] = payload.task;
+        }
+      }
+      renderRouteProbeMatrix();
+      setStatus(`已${enabled ? '全选' : '清空'}探针 #${nodeID} 的全部路由探测目标并下发`, 'ok');
+    }
+
+    async function refreshRouteProbe(silent) {
+      const [tasksPayload, resultsPayload] = await Promise.all([
+        requestJSON('/mng/api/probe/route-probe/tasks'),
+        requestJSON('/mng/api/probe/route-probe/results?latest=1'),
+      ]);
+      state.routeProbeTasks = Array.isArray(tasksPayload.items) ? tasksPayload.items : [];
+      state.routeProbeResults = Array.isArray(resultsPayload.items) ? resultsPayload.items : [];
+      renderRouteProbeMatrix();
+      if (!silent) setStatus('路由探测网格与最新结果已刷新', 'ok');
+    }
+
+    async function saveRouteProbeTargetModal() {
+      if (state.routeProbeRunning) return;
+      const taskID = String(state.editingRouteProbeTaskID || '').trim();
+      const name = String(document.getElementById('rp-target-name').value || '').trim();
+      const target = String(document.getElementById('rp-target-addr').value || '').trim();
+      const cycleMin = clampNumber(document.getElementById('rp-target-cycle').value, 30, 1, 1440);
+      const maxHops = clampNumber(document.getElementById('rp-target-max-hops').value, 30, 5, 64);
+      const timeoutMS = clampNumber(document.getElementById('rp-target-timeout').value, 1500, 300, 5000);
+      if (!target) {
+        setStatus('请输入单个目标 IP 或域名', 'warn');
+        return;
+      }
+      const body = {
+        id: taskID,
+        name: name || target,
+        target,
+        max_hops: maxHops,
+        timeout_ms: timeoutMS,
+        cycle_sec: cycleMin * 60,
+        enabled: true,
+      };
+      if (!taskID) {
+        body.node_ids = [];
+      }
+      state.routeProbeRunning = true;
+      const saveBtn = document.getElementById('btn-rp-target-save');
+      if (saveBtn) saveBtn.disabled = true;
+      try {
+        await requestJSON('/mng/api/probe/route-probe/task/upsert', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        closeRouteProbeTargetModal();
+        await refreshRouteProbe(true);
+        setStatus(taskID ? '路由探测目标已修改并同步下发' : '路由探测目标已创建，请在网格中勾选探针开启', 'ok');
+      } finally {
+        state.routeProbeRunning = false;
+        if (saveBtn) saveBtn.disabled = false;
+      }
+    }
+
+    function editRouteProbeTask(taskID) {
+      const cleanID = String(taskID || '').trim();
+      const task = state.routeProbeTasks.find((item) => String(item.id || '').trim() === cleanID);
+      if (!task) {
+        setStatus(`未找到路由探测目标：${cleanID}`, 'warn');
+        return;
+      }
+      openRouteProbeTargetModal(task);
+    }
+
+    async function deleteRouteProbeTask(taskID) {
+      const task = state.routeProbeTasks.find((item) => String(item.id || '').trim() === String(taskID || '').trim());
+      const label = (task && task.name) ? `${task.name} (${task.target || taskID})` : taskID;
+      if (!confirm(`确认删除路由探测目标：${label} ?`)) return;
+      await requestJSON('/mng/api/probe/route-probe/task/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: taskID }),
+      });
+      await refreshRouteProbe(true);
+      setStatus('路由探测目标已删除并下发更新', 'ok');
+    }
+
+    async function runRouteProbeNow(nodeID, taskID) {
+      const cellKey = `${nodeID}|${taskID}`;
+      if (state.routeProbeTestingCells.has(cellKey)) return;
+      state.routeProbeTestingCells.add(cellKey);
+      renderRouteProbeMatrix();
+      setStatus(`正在通过探针 #${nodeID} 执行路由探测...`, '');
+      try {
+        await requestJSON('/mng/api/probe/route-probe/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ node_id: nodeID, task_id: taskID }),
+        });
+        await refreshRouteProbe(true);
+        setStatus(`探针 #${nodeID} 路由探测完成，已解析 ASN 并更新结果`, 'ok');
+      } finally {
+        state.routeProbeTestingCells.delete(cellKey);
+        renderRouteProbeMatrix();
+      }
     }
 
     function updateShellPlatform() {
@@ -2328,6 +2715,10 @@
         void refreshStatus(true);
         void refreshNetworkMonitor(true);
       }
+      if (tab === 'route-probe') {
+        void refreshStatus(true);
+        void refreshRouteProbe(true);
+      }
       if (tab === 'mesh') {
         void refreshMeshConfig(true);
       }
@@ -2359,6 +2750,13 @@
     document.getElementById('btn-net-target-save').addEventListener('click', () => { saveNetworkTargetModal().catch((err) => setStatus(`保存测试目标失败：${err.message || err}`, 'err')); });
     document.getElementById('network-target-modal').addEventListener('click', (event) => {
       if (event.target === event.currentTarget) closeNetworkTargetModal();
+    });
+    document.getElementById('btn-rp-add-target').addEventListener('click', () => { openRouteProbeTargetModal(null); });
+    document.getElementById('btn-rp-refresh').addEventListener('click', () => { refreshRouteProbe(false).catch((err) => setStatus(`路由探测刷新失败：${err.message || err}`, 'err')); });
+    document.getElementById('btn-rp-target-cancel').addEventListener('click', closeRouteProbeTargetModal);
+    document.getElementById('btn-rp-target-save').addEventListener('click', () => { saveRouteProbeTargetModal().catch((err) => setStatus(`保存路由探测目标失败：${err.message || err}`, 'err')); });
+    document.getElementById('route-probe-target-modal').addEventListener('click', (event) => {
+      if (event.target === event.currentTarget) closeRouteProbeTargetModal();
     });
     document.querySelectorAll('[data-net-proto-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -2523,6 +2921,42 @@
         }
         return;
       }
+      if (action === 'rp-edit') {
+        const taskID = decodeURIComponent(String(button.getAttribute('data-task-id') || ''));
+        if (taskID) editRouteProbeTask(taskID);
+        return;
+      }
+      if (action === 'rp-col-toggle') {
+        const taskID = decodeURIComponent(String(button.getAttribute('data-task-id') || ''));
+        const enabled = String(button.getAttribute('data-enabled') || '') === '1';
+        if (taskID) {
+          void toggleRouteProbeColumn(taskID, enabled).catch((err) => setStatus(`批量更新路由探测目标失败：${err.message || err}`, 'err'));
+        }
+        return;
+      }
+      if (action === 'rp-row-toggle') {
+        const nodeID = String(button.getAttribute('data-node-id') || '').trim();
+        const enabled = String(button.getAttribute('data-enabled') || '') === '1';
+        if (nodeID) {
+          void toggleRouteProbeRow(nodeID, enabled).catch((err) => setStatus(`批量更新探针路由目标失败：${err.message || err}`, 'err'));
+        }
+        return;
+      }
+      if (action === 'rp-delete') {
+        const taskID = decodeURIComponent(String(button.getAttribute('data-task-id') || ''));
+        if (taskID) {
+          void deleteRouteProbeTask(taskID).catch((err) => setStatus(`路由探测目标删除失败：${err.message || err}`, 'err'));
+        }
+        return;
+      }
+      if (action === 'rp-run-now') {
+        const nodeID = String(button.getAttribute('data-node-id') || '').trim();
+        const taskID = decodeURIComponent(String(button.getAttribute('data-task-id') || ''));
+        if (nodeID && taskID) {
+          void runRouteProbeNow(nodeID, taskID).catch((err) => setStatus(`立即路由探测失败：${err.message || err}`, 'err'));
+        }
+        return;
+      }
       if (action === 'mesh-row-toggle' || action === 'mesh-col-toggle') {
         const nodeID = String(button.getAttribute('data-node-id') || '').trim();
         const family = String(button.getAttribute('data-family') || '').trim();
@@ -2540,7 +2974,7 @@
         if (!ok) return;
         await refreshNodes(true, true);
         const hashTab = String(location.hash || '').replace(/^#/, '').trim();
-        if (['list', 'status', 'network', 'mesh', 'logs', 'shell'].includes(hashTab)) {
+        if (['list', 'status', 'network', 'route-probe', 'mesh', 'logs', 'shell'].includes(hashTab)) {
           switchTab(hashTab);
         }
         setStatus('探针管理页面已就绪', 'ok');
