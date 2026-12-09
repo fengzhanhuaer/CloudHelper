@@ -117,6 +117,7 @@ func TestMngMonitorAPIsRequireAuthAndServeOverviewAnd24hMatrix(t *testing.T) {
 	ProbeStore = &probeConfigStore{data: probeConfigData{
 		ProbeNodes: []probeNodeRecord{
 			{NodeNo: 1, NodeName: "hk-node", TargetSystem: "linux"},
+			{NodeNo: 2, NodeName: "idle-node", TargetSystem: "linux"},
 		},
 		NetworkMonitorTasks: []probeNetworkMonitorTaskRecord{
 			{
@@ -154,7 +155,7 @@ func TestMngMonitorAPIsRequireAuthAndServeOverviewAnd24hMatrix(t *testing.T) {
 	if err := json.Unmarshal(ovRR.Body.Bytes(), &ovPayload); err != nil {
 		t.Fatalf("decode overview: %v", err)
 	}
-	if len(ovPayload.Items) != 1 || ovPayload.Items[0].System.TCPConnections == nil || *ovPayload.Items[0].System.TCPConnections != 64 || ovPayload.Items[0].System.ProcessCount == nil || *ovPayload.Items[0].System.ProcessCount != 140 {
+	if len(ovPayload.Items) != 2 || ovPayload.Items[0].System.TCPConnections == nil || *ovPayload.Items[0].System.TCPConnections != 64 || ovPayload.Items[0].System.ProcessCount == nil || *ovPayload.Items[0].System.ProcessCount != 140 {
 		t.Fatalf("unexpected overview payload: %+v", ovPayload.Items)
 	}
 
@@ -172,8 +173,8 @@ func TestMngMonitorAPIsRequireAuthAndServeOverviewAnd24hMatrix(t *testing.T) {
 	if len(matPayload.Targets) != 1 || matPayload.Targets[0].Protocol != "tcp" || matPayload.Targets[0].Target != "1.1.1.1:443" {
 		t.Fatalf("unexpected matrix targets: %+v", matPayload.Targets)
 	}
-	if len(matPayload.Nodes) != 1 || len(matPayload.Cells) != 1 || !matPayload.Cells[0].Available || len(matPayload.Cells[0].Points) == 0 {
-		t.Fatalf("unexpected matrix cells: %+v", matPayload.Cells)
+	if len(matPayload.Nodes) != 1 || matPayload.Nodes[0].NodeID != "1" || len(matPayload.Cells) != 1 || !matPayload.Cells[0].Available || len(matPayload.Cells[0].Points) == 0 {
+		t.Fatalf("unexpected matrix cells (disabled node 2 should be excluded): nodes=%+v cells=%+v", matPayload.Nodes, matPayload.Cells)
 	}
 }
 

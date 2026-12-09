@@ -460,6 +460,40 @@ func dashboardProbeRuntimeLocations(rt probeRuntimeStatus) []string {
 	return values
 }
 
+func dashboardProbeRuntimeLocationsByFamily(rt probeRuntimeStatus) ([]string, []string) {
+	if len(rt.IPLocations) == 0 {
+		return nil, nil
+	}
+	groups := collectCloudflareIPs(rt.IPv4, rt.IPv6)
+	v4Candidates := append([]string{}, groups.PublicIPv4...)
+	v6Candidates := append([]string{}, groups.PublicIPv6...)
+	if wan := strings.TrimSpace(rt.WANIP); wan != "" && isPublicIPString(wan) {
+		if strings.Contains(wan, ":") {
+			v6Candidates = append(v6Candidates, wan)
+		} else {
+			v4Candidates = append(v4Candidates, wan)
+		}
+	}
+	collect := func(ips []string) []string {
+		out := make([]string, 0, len(ips))
+		seen := make(map[string]struct{}, len(ips))
+		for _, ip := range ips {
+			label := strings.TrimSpace(rt.IPLocations[strings.TrimSpace(ip)])
+			if isLocalOrUnknownProbeLocationLabel(label) {
+				continue
+			}
+			if _, ok := seen[label]; ok {
+				continue
+			}
+			seen[label] = struct{}{}
+			out = append(out, label)
+		}
+		sort.Strings(out)
+		return out
+	}
+	return collect(v4Candidates), collect(v6Candidates)
+}
+
 func dashboardProbeRuntimeCarriers(rt probeRuntimeStatus) (string, string) {
 	if len(rt.IPCarriers) == 0 {
 		return "", ""

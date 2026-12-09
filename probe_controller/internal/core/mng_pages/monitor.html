@@ -91,43 +91,55 @@
     .rate-rx { color: #7dd3fc; font-weight: 600; }
     .rate-tx { color: #a7f3d0; font-weight: 600; }
     .num-strong { font-size: 13px; font-weight: 700; color: #fff; }
-    .ip-list { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--text-sec); max-width: 240px; }
-    .ip-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ip-list { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--text-sec); }
+    .ip-line { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+    .ip-copy-btn { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 5px; border: 1px solid rgba(148, 163, 184, .22); background: rgba(148, 163, 184, .08); color: #e6edf3; font-family: var(--mono); font-size: 11px; cursor: pointer; transition: border-color .12s ease, background .12s ease, color .12s ease; }
+    .ip-copy-btn:hover { border-color: var(--accent); background: rgba(88, 166, 255, .14); color: #fff; }
+    .ip-copy-btn.copied { border-color: var(--ok); background: rgba(52, 211, 153, .16); color: #86efac; }
+    .ip-fam-mini { font-size: 9.5px; font-weight: 700; text-transform: uppercase; opacity: .85; }
+    .ip-fam-mini.v4 { color: #6ee7b7; }
+    .ip-fam-mini.v6 { color: #93c5fd; }
+    .ip-geo-text { font-size: 10.5px; color: var(--text-sec); }
 
-    /* Shared Matrix Table (24h Network Probe Results & Mesh Matrix) */
-    .matrix-scroll { width: 100%; max-height: 72vh; overflow: auto; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-subtle); }
-    .matrix-table { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; }
-    .matrix-table th, .matrix-table td { border-right: 1px solid var(--border-soft); border-bottom: 1px solid var(--border-soft); padding: 7px 8px; vertical-align: middle; font-size: 11.5px; }
-    .matrix-table thead th { position: sticky; top: 0; z-index: 5; background: #141c27; text-align: center; min-width: 184px; border-bottom: 1px solid var(--border); }
-    .matrix-table thead th.corner { left: 0; z-index: 7; text-align: left; min-width: 170px; border-right: 1px solid var(--border); color: var(--text-sec); font-weight: 600; }
-    .matrix-table tbody th.row-hdr { position: sticky; left: 0; z-index: 4; background: #141c27; text-align: left; min-width: 170px; border-right: 1px solid var(--border); }
+    /* Shared Matrix Table (24h Network Probe Results, Route Probe & Mesh Matrix) */
+    .matrix-scroll { width: fit-content; max-width: 100%; max-height: 72vh; overflow: auto; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-subtle); }
+    .matrix-table { width: max-content; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+    .matrix-table th, .matrix-table td { border-right: 1px solid var(--border-soft); border-bottom: 1px solid var(--border-soft); padding: 5px 7px; vertical-align: middle; font-size: 11px; }
+    .matrix-table thead th { position: sticky; top: 0; z-index: 5; background: #141c27; text-align: center; width: 158px; min-width: 158px; max-width: 158px; border-bottom: 1px solid var(--border); }
+    .matrix-table thead th.corner { left: 0; z-index: 7; text-align: left; width: 142px; min-width: 142px; max-width: 142px; border-right: 1px solid var(--border); color: var(--text-sec); font-weight: 600; }
+    .matrix-table tbody th.row-hdr { position: sticky; left: 0; z-index: 4; background: #141c27; text-align: left; width: 142px; min-width: 142px; max-width: 142px; border-right: 1px solid var(--border); }
     .matrix-table thead th.is-hover-axis, .matrix-table tbody th.is-hover-axis { background: #1b283c; }
-    .matrix-td { min-width: 184px; background: rgba(11, 18, 30, .65); transition: background .1s ease; }
+    .matrix-td { width: 158px; min-width: 158px; max-width: 158px; background: rgba(11, 18, 30, .65); transition: background .1s ease; }
+    .matrix-table.rp-matrix thead th:not(.corner), .matrix-table.rp-matrix .matrix-td { width: 190px; min-width: 190px; max-width: 190px; }
     .matrix-td.is-hover-cross { background: rgba(88, 166, 255, .09); }
     .matrix-td.self { background: repeating-linear-gradient(-45deg, rgba(148, 163, 184, .06), rgba(148, 163, 184, .06) 5px, transparent 5px, transparent 10px); text-align: center; color: var(--text-muted); }
     .matrix-td.empty { text-align: center; color: rgba(148, 163, 184, .3); font-size: 13px; }
+    .matrix-node-compact { display: flex; align-items: center; gap: 5px; max-width: 100%; font-weight: 600; color: #fff; font-size: 11.5px; }
+    .matrix-node-compact.center { justify-content: center; }
+    .matrix-node-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
-    .proto-badge { display: inline-flex; align-items: center; padding: 1px 5px; border-radius: 4px; font-size: 9.5px; font-weight: 700; font-family: var(--mono); border: 1px solid transparent; text-transform: uppercase; }
+    .proto-badge { display: inline-flex; align-items: center; padding: 1px 4px; border-radius: 4px; font-size: 9px; font-weight: 700; font-family: var(--mono); border: 1px solid transparent; text-transform: uppercase; flex: 0 0 auto; }
     .proto-badge.icmp { color: #7ee787; background: rgba(46, 160, 67, .14); border-color: rgba(46, 160, 67, .45); }
     .proto-badge.tcp { color: #79c0ff; background: rgba(56, 139, 253, .14); border-color: rgba(56, 139, 253, .45); }
     .proto-badge.udp { color: #f2cc60; background: rgba(210, 153, 34, .14); border-color: rgba(210, 153, 34, .45); }
     .proto-badge.http { color: #d2a8ff; background: rgba(163, 113, 247, .16); border-color: rgba(163, 113, 247, .45); }
-    .target-hdr-title { display: flex; align-items: center; justify-content: center; gap: 5px; font-weight: 650; color: #fff; font-size: 12px; }
-    .target-hdr-addr { margin-top: 2px; font-size: 10.5px; color: var(--text-sec); max-width: 185px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: auto; margin-right: auto; }
-    .target-hdr-meta { margin-top: 1px; font-size: 10px; color: var(--text-muted); }
+    .target-hdr-title { display: flex; align-items: center; justify-content: center; gap: 4px; font-weight: 650; color: #fff; font-size: 11.5px; overflow: hidden; }
+    .target-hdr-title > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .target-hdr-addr { margin-top: 1px; font-size: 10px; color: var(--text-sec); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .target-hdr-meta { margin-top: 1px; font-size: 9.5px; color: var(--text-muted); }
 
-    .probe-24h-block { display: flex; flex-direction: column; gap: 4px; }
+    .probe-24h-block { display: flex; flex-direction: column; gap: 3px; }
     .probe-24h-block.stale { opacity: .66; }
-    .probe-24h-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; }
-    .probe-24h-rt { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+    .probe-24h-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 10.5px; }
+    .probe-24h-rt { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
     .probe-24h-lat { font-weight: 700; color: var(--val-color, #e6edf3); }
-    .loss-badge { font-size: 10px; padding: 0 5px; border-radius: 4px; border: 1px solid transparent; white-space: nowrap; }
+    .loss-badge { font-size: 9.5px; padding: 0 4px; border-radius: 4px; border: 1px solid transparent; white-space: nowrap; }
     .loss-badge.ok { color: #86efac; background: rgba(52, 211, 153, .1); border-color: rgba(52, 211, 153, .25); }
     .loss-badge.warn { color: #fde047; background: rgba(250, 204, 21, .12); border-color: rgba(250, 204, 21, .3); }
     .loss-badge.bad { color: #fca5a5; background: rgba(248, 113, 113, .14); border-color: rgba(248, 113, 113, .35); }
     .loss-badge.muted { color: var(--text-muted); background: rgba(148, 163, 184, .1); }
-    .fresh-mini { font-size: 10px; color: var(--text-muted); white-space: nowrap; }
-    .hour24-strip { display: grid; gap: 1.5px; width: 100%; height: 13px; align-items: stretch; }
+    .fresh-mini { font-size: 9.5px; color: var(--text-muted); white-space: nowrap; }
+    .hour24-strip { display: grid; gap: 1.5px; width: 100%; height: 11px; align-items: stretch; }
     .hour24-strip.slots-24 { grid-template-columns: repeat(24, minmax(0, 1fr)); }
     .hour24-strip.slots-30 { grid-template-columns: repeat(30, minmax(0, 1fr)); }
     .hour24-cell { border-radius: 2px; background: rgba(148, 163, 184, .14); cursor: default; transition: transform .1s ease, filter .1s ease; }
@@ -292,6 +304,7 @@
               <option value="udp">UDP 连接降序</option>
               <option value="today_traffic">本日流量降序</option>
               <option value="traffic">本月流量降序</option>
+              <option value="total_traffic">累计流量降序</option>
             </select>
           </div>
         </div>
@@ -508,22 +521,65 @@
       </div>`;
     }
 
-    function renderNodeCell(item) {
+    function renderNodeCell(item, showSysMeta) {
       const name = String(item.node_name || ('#' + item.node_no)).trim();
-      const chips = [];
-      if (item.target_system) chips.push(`<span class="chip mono">${escapeHTML(item.target_system)}</span>`);
-      if (item.version) chips.push(`<span class="chip mono">${escapeHTML(item.version)}</span>`);
-      const locs = Array.isArray(item.locations) ? item.locations : [];
-      locs.forEach((loc) => chips.push(`<span class="chip">${escapeHTML(loc)}</span>`));
-      if (item.ipv4_carrier) chips.push(`<span class="chip v4">V4 ${escapeHTML(item.ipv4_carrier)}</span>`);
-      if (item.ipv6_carrier) chips.push(`<span class="chip v6">V6 ${escapeHTML(item.ipv6_carrier)}</span>`);
+      const lines = [];
+      if (showSysMeta) {
+        const sysChips = [];
+        if (item.target_system) sysChips.push(`<span class="chip mono">${escapeHTML(item.target_system)}</span>`);
+        if (item.version) sysChips.push(`<span class="chip mono">${escapeHTML(item.version)}</span>`);
+        if (sysChips.length) lines.push(`<div class="meta-line">${sysChips.join('')}</div>`);
+      }
       return `<div class="node-cell">
         <div class="node-title-row">
           <span class="dot${item.online ? ' online' : ''}"></span>
           <span>${escapeHTML(name)}</span>
           <span class="no-tag mono">#${escapeHTML(item.node_no)}</span>
         </div>
-        ${chips.length ? `<div class="meta-line">${chips.join('')}</div>` : ''}
+        ${lines.join('')}
+      </div>`;
+    }
+
+    async function copyMonitorIP(ip, btn) {
+      const text = String(ip || '').trim();
+      if (!text) return;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+        }
+        setStatusBar(`已复制 IP：${text}`, 'ok');
+        if (btn) {
+          btn.classList.add('copied');
+          setTimeout(() => btn.classList.remove('copied'), 1200);
+        }
+      } catch (err) {
+        setStatusBar(`复制 IP 失败：${err && err.message ? err.message : err}`, 'err');
+      }
+    }
+
+    function renderMatrixNodeCell(item, center) {
+      const name = String(item.node_name || ('#' + item.node_no)).trim();
+      const tipParts = [
+        `${name} #${item.node_no}`,
+        item.online ? '状态: 在线' : '状态: 离线',
+        item.target_system ? `系统: ${item.target_system}` : '',
+        Array.isArray(item.locations) && item.locations.length ? `归属地: ${item.locations.join(' / ')}` : '',
+        item.ipv4_carrier ? `IPv4 运营商: ${item.ipv4_carrier}` : '',
+        item.ipv6_carrier ? `IPv6 运营商: ${item.ipv6_carrier}` : '',
+      ].filter(Boolean).join('\n');
+      return `<div class="matrix-node-compact${center ? ' center' : ''}" title="${escapeHTML(tipParts)}">
+        <span class="dot${item.online ? ' online' : ''}"></span>
+        <span class="matrix-node-name">${escapeHTML(name)}</span>
+        <span class="no-tag mono">#${escapeHTML(item.node_no)}</span>
       </div>`;
     }
 
@@ -589,7 +645,7 @@
         if (!q) return true;
         const hay = [
           item.node_no, item.node_name, item.target_system, item.version,
-          (item.locations || []).join(' '), item.ipv4_carrier, item.ipv6_carrier,
+          (item.locations || []).join(' '), (item.ipv4_locations || []).join(' '), (item.ipv6_locations || []).join(' '), item.ipv4_carrier, item.ipv6_carrier,
           (item.ipv4 || []).join(' '), (item.ipv6 || []).join(' ')
         ].join(' ').toLowerCase();
         return hay.includes(q);
@@ -640,6 +696,11 @@
           const trb = (b.traffic && b.traffic.available) ? (Number(b.traffic.month_rx_bytes || 0) + Number(b.traffic.month_tx_bytes || 0)) : 0;
           if (trb !== tra) return trb - tra;
         }
+        if (sortBy === 'total_traffic') {
+          const tta = (a.traffic && a.traffic.available) ? (Number(a.traffic.total_rx_bytes || 0) + Number(a.traffic.total_tx_bytes || 0)) : 0;
+          const ttb = (b.traffic && b.traffic.available) ? (Number(b.traffic.total_rx_bytes || 0) + Number(b.traffic.total_tx_bytes || 0)) : 0;
+          if (ttb !== tta) return ttb - tta;
+        }
         return Number(a.node_no || 0) - Number(b.node_no || 0);
       });
       return list;
@@ -667,7 +728,7 @@
         const diskAbs = sys.disk_total_bytes > 0 ? `${formatBytes(sys.disk_used_bytes)}/${formatBytes(sys.disk_total_bytes)}` : '—';
         const proc = item.online ? formatOptionalInt(sys.process_count) : '—';
         return `<tr class="${item.online ? 'online' : 'offline'}">
-          <td>${renderNodeCell(item)}</td>
+          <td>${renderNodeCell(item, true)}</td>
           <td>${renderBarCell(cpu, item.online ? '实时负载' : '离线')}</td>
           <td>${renderBarCell(ram, ramAbs)}</td>
           <td>${renderBarCell(swap, swapAbs)}</td>
@@ -709,27 +770,53 @@
           ? `<div class="mono" style="color:#fff;font-weight:600">${escapeHTML(formatBytes(Number(t.today_rx_bytes || 0) + Number(t.today_tx_bytes || 0)))}</div>
              <div class="mono" style="font-size:10.5px;color:var(--text-sec)">↓${escapeHTML(formatBytes(t.today_rx_bytes))} · ↑${escapeHTML(formatBytes(t.today_tx_bytes))}</div>`
           : '<span class="mono" style="color:var(--text-muted)">—</span>';
-        const trafficHTML = t.available
+        const monthTrafficHTML = t.available
           ? `<div class="mono" style="color:#fff;font-weight:600">${escapeHTML(formatBytes(Number(t.month_rx_bytes || 0) + Number(t.month_tx_bytes || 0)))}</div>
-             <div class="mono" style="font-size:10.5px;color:var(--text-sec)">↓${escapeHTML(formatBytes(t.month_rx_bytes))} · ↑${escapeHTML(formatBytes(t.month_tx_bytes))}</div>
-             <div class="mono" style="font-size:10px;color:var(--text-muted)">累计 ${escapeHTML(formatBytes(Number(t.total_rx_bytes || 0) + Number(t.total_tx_bytes || 0)))}</div>`
+             <div class="mono" style="font-size:10.5px;color:var(--text-sec)">↓${escapeHTML(formatBytes(t.month_rx_bytes))} · ↑${escapeHTML(formatBytes(t.month_tx_bytes))}</div>`
           : '<span class="mono" style="color:var(--text-muted)">—</span>';
+        const totalTrafficHTML = t.available
+          ? `<div class="mono" style="color:#fff;font-weight:600">${escapeHTML(formatBytes(Number(t.total_rx_bytes || 0) + Number(t.total_tx_bytes || 0)))}</div>
+             <div class="mono" style="font-size:10.5px;color:var(--text-sec)">↓${escapeHTML(formatBytes(t.total_rx_bytes))} · ↑${escapeHTML(formatBytes(t.total_tx_bytes))}</div>`
+          : '<span class="mono" style="color:var(--text-muted)">—</span>';
+        const ipLocations = (item.ip_locations && typeof item.ip_locations === 'object') ? item.ip_locations : {};
+        const ipCarriers = (item.ip_carriers && typeof item.ip_carriers === 'object') ? item.ip_carriers : {};
+        const renderIPLine = (fam, rawIP) => {
+          const ip = String(rawIP || '').trim();
+          if (!ip) return '';
+          const loc = String(ipLocations[ip] || '').trim();
+          const carrier = String(ipCarriers[ip] || '').trim();
+          const metaParts = [];
+          if (loc && loc !== '未知') {
+            metaParts.push(`<span class="ip-geo-text">${escapeHTML(loc)}</span>`);
+          }
+          if (carrier) {
+            metaParts.push(`<span class="chip ${fam}">${escapeHTML(carrier)}</span>`);
+          }
+          return `<div class="ip-line">
+            <button type="button" class="ip-copy-btn" data-copy-ip="${escapeHTML(ip)}" title="点击复制 ${escapeHTML(ip)}">
+              <span class="ip-fam-mini ${fam}">${fam}</span>
+              <span>${escapeHTML(ip)}</span>
+            </button>
+            ${metaParts.join('')}
+          </div>`;
+        };
         const ips = [].concat(
-          (item.ipv4 || []).map((ip) => `<div class="ip-line mono" title="${escapeHTML(ip)}">v4: ${escapeHTML(ip)}</div>`),
-          (item.ipv6 || []).map((ip) => `<div class="ip-line mono" title="${escapeHTML(ip)}">v6: ${escapeHTML(ip)}</div>`)
-        );
+          (item.ipv4 || []).map((ip) => renderIPLine('v4', ip)),
+          (item.ipv6 || []).map((ip) => renderIPLine('v6', ip))
+        ).filter(Boolean);
         return `<tr class="${online ? 'online' : 'offline'}">
-          <td>${renderNodeCell(item)}</td>
+          <td>${renderNodeCell(item, false)}</td>
           <td>${rateHTML}</td>
           <td class="mono"><span class="num-strong">${escapeHTML(tcp)}</span></td>
           <td class="mono"><span class="num-strong">${escapeHTML(udp)}</span></td>
           <td>${todayTrafficHTML}</td>
-          <td>${trafficHTML}</td>
+          <td>${monthTrafficHTML}</td>
+          <td>${totalTrafficHTML}</td>
           <td><div class="ip-list">${ips.length ? ips.join('') : '<span style="color:var(--text-muted)">—</span>'}</div></td>
         </tr>`;
       }).join('');
       host.innerHTML = `<div class="table-wrap"><table class="data-table">
-        <thead><tr><th>探针节点</th><th>实时网络速率</th><th>TCP 连接</th><th>UDP 连接</th><th>本日流量</th><th>本月 / 累计流量</th><th>节点 IP</th></tr></thead>
+        <thead><tr><th>探针节点</th><th>实时网络速率</th><th>TCP 连接</th><th>UDP 连接</th><th>本日流量</th><th>本月流量</th><th>累计流量</th><th>节点 IP / 归属地 / 运营商</th></tr></thead>
         <tbody>${rows}</tbody>
       </table></div>`;
     }
@@ -881,6 +968,14 @@
 
       const q = state.netQuery.trim().toLowerCase();
       const proto = state.netProto || 'all';
+      if (!allTargets.length) {
+        host.innerHTML = '<div class="empty-state">暂未配置网络探测目标，请前往「探针管理 → 网络测试」新增目标并勾选探针。</div>';
+        return;
+      }
+      if (activeCount === 0) {
+        host.innerHTML = '<div class="empty-state">暂无已使能的网络探测节点，请前往「探针管理 → 网络测试」勾选开启。</div>';
+        return;
+      }
       const targets = allTargets.filter((t) => {
         const tp = String(t.protocol || 'icmp').toLowerCase();
         if (proto !== 'all' && tp !== proto) return false;
@@ -888,18 +983,19 @@
         return [t.name, t.target, tp].join(' ').toLowerCase().includes(q) || allNodes.some((n) => [n.node_no, n.node_name].join(' ').toLowerCase().includes(q));
       });
       const nodes = allNodes.filter((n) => {
+        const hasEnabled = targets.some((t) => {
+          const cell = cellMap.get(`${n.node_id}|${t.id}`);
+          return Boolean(cell && cell.enabled);
+        });
+        if (!hasEnabled) return false;
         if (!q) return true;
         const matchesNode = [n.node_no, n.node_name, (n.locations || []).join(' '), n.ipv4_carrier, n.ipv6_carrier].join(' ').toLowerCase().includes(q);
         if (matchesNode) return true;
         return targets.some((t) => [t.name, t.target, t.protocol].join(' ').toLowerCase().includes(q));
       });
 
-      if (!allTargets.length) {
-        host.innerHTML = '<div class="empty-state">暂未配置网络探测目标，请前往「探针管理 → 网络测试」新增目标并勾选探针。</div>';
-        return;
-      }
       if (!targets.length || !nodes.length) {
-        host.innerHTML = '<div class="empty-state">当前筛选条件下没有匹配的探针或测试目标</div>';
+        host.innerHTML = '<div class="empty-state">当前筛选条件下没有已使能的探针或测试目标</div>';
         return;
       }
 
@@ -920,7 +1016,7 @@
         const nodeName = String(node.node_name || ('#' + node.node_no)).trim();
         const tds = targets.map((t) => {
           const cell = cellMap.get(`${node.node_id}|${t.id}`);
-          if (!cell || (!cell.enabled && !cell.available && (!cell.points || !cell.points.length))) {
+          if (!cell || !cell.enabled) {
             return `<td class="matrix-td empty" data-mrow="${escapeHTML(node.node_id)}" data-mcol="${escapeHTML(t.id)}">·</td>`;
           }
           const stale = !node.online || Boolean(cell.stale) || !cell.enabled;
@@ -959,7 +1055,7 @@
         }).join('');
 
         return `<tr>
-          <th class="row-hdr" data-mrow="${escapeHTML(node.node_id)}">${renderNodeCell(node)}</th>
+          <th class="row-hdr" data-mrow="${escapeHTML(node.node_id)}">${renderMatrixNodeCell(node, false)}</th>
           ${tds}
         </tr>`;
       }).join('');
@@ -1124,6 +1220,11 @@
         detailHost.innerHTML = '';
         return;
       }
+      if (activeCount === 0) {
+        matrixHost.innerHTML = '<div class="empty-state">暂无已使能的路由探测节点，请前往「探针管理 → 路由探测」勾选开启。</div>';
+        detailHost.innerHTML = '';
+        return;
+      }
 
       const q = state.rpQuery.trim().toLowerCase();
       const cellMatchesQuery = (node, target, cell) => {
@@ -1141,16 +1242,27 @@
       const targets = allTargets.filter((t) => {
         if (!q) return true;
         if ([t.name, t.target].join(' ').toLowerCase().includes(q)) return true;
-        return allNodes.some((n) => cellMatchesQuery(n, t, cellMap.get(`${n.node_id}|${t.id}`)));
+        return allNodes.some((n) => {
+          const cell = cellMap.get(`${n.node_id}|${t.id}`);
+          return Boolean(cell && cell.enabled) && cellMatchesQuery(n, t, cell);
+        });
       });
       const nodes = allNodes.filter((n) => {
+        const hasEnabled = targets.some((t) => {
+          const cell = cellMap.get(`${n.node_id}|${t.id}`);
+          return Boolean(cell && cell.enabled);
+        });
+        if (!hasEnabled) return false;
         if (!q) return true;
         if ([n.node_no, n.node_name, (n.locations || []).join(' ')].join(' ').toLowerCase().includes(q)) return true;
-        return targets.some((t) => cellMatchesQuery(n, t, cellMap.get(`${n.node_id}|${t.id}`)));
+        return targets.some((t) => {
+          const cell = cellMap.get(`${n.node_id}|${t.id}`);
+          return Boolean(cell && cell.enabled) && cellMatchesQuery(n, t, cell);
+        });
       });
 
       if (!targets.length || !nodes.length) {
-        matrixHost.innerHTML = '<div class="empty-state">当前筛选条件下没有匹配的路由探测结果</div>';
+        matrixHost.innerHTML = '<div class="empty-state">当前筛选条件下没有已使能的路由探测结果</div>';
         detailHost.innerHTML = '';
         return;
       }
@@ -1159,7 +1271,7 @@
       for (const n of nodes) {
         for (const t of targets) {
           const cell = cellMap.get(`${n.node_id}|${t.id}`);
-          if (cell && (cell.enabled || cell.available) && cellMatchesQuery(n, t, cell)) {
+          if (cell && cell.enabled && cellMatchesQuery(n, t, cell)) {
             activePairs.push({ node: n, target: t, cell, key: `${n.node_id}|${t.id}` });
           }
         }
@@ -1197,7 +1309,7 @@
         const tds = targets.map((t) => {
           const key = `${node.node_id}|${t.id}`;
           const cell = cellMap.get(key);
-          if (!cell || (!cell.enabled && !cell.available)) {
+          if (!cell || !cell.enabled) {
             return `<td class="matrix-td empty" data-mrow="${escapeHTML(node.node_id)}" data-mcol="${escapeHTML(t.id)}">·</td>`;
           }
           const stale = !node.online || Boolean(cell.stale) || !cell.enabled;
@@ -1220,7 +1332,7 @@
           </td>`;
         }).join('');
         return `<tr>
-          <th class="row-hdr" data-mrow="${escapeHTML(node.node_id)}">${renderNodeCell(node)}</th>
+          <th class="row-hdr" data-mrow="${escapeHTML(node.node_id)}">${renderMatrixNodeCell(node, false)}</th>
           ${tds}
         </tr>`;
       }).join('');
@@ -1233,7 +1345,7 @@
           <span class="asn-pill">国际/云商 ASN</span>
         </span>
       </div>
-      <div class="matrix-scroll" data-hover-matrix="1"><table class="matrix-table">
+      <div class="matrix-scroll" data-hover-matrix="1"><table class="matrix-table rp-matrix">
         <thead><tr><th class="corner">探针 ↓ \\ 探测目标 →</th>${theadCols}</tr></thead>
         <tbody>${tbodyRows}</tbody>
       </table></div>`;
@@ -1403,7 +1515,7 @@
       const period = payload.period || state.meshPeriod || '24h';
       const rangeHint = period === '24h' ? '24h前 → 现在 (每格 1 小时)' : (period === '30d' ? '30天前 → 今天 (每格 1 天)' : '180天前 → 今天 (每格 6 天)');
 
-      const theadCols = colNodes.map((dst) => `<th data-mcol="${dst.node_no}">${renderNodeCell(dst)}</th>`).join('');
+      const theadCols = colNodes.map((dst) => `<th data-mcol="${dst.node_no}">${renderMatrixNodeCell(dst, true)}</th>`).join('');
       const tbodyRows = rowNodes.map((src) => {
         const tds = colNodes.map((dst) => {
           if (src.node_no === dst.node_no) {
@@ -1422,7 +1534,7 @@
           }
           return `<td class="matrix-td" data-mrow="${src.node_no}" data-mcol="${dst.node_no}"><div class="mesh-cell-stack">${blocks.join('')}</div></td>`;
         }).join('');
-        return `<tr><th class="row-hdr" data-mrow="${src.node_no}">${renderNodeCell(src)}</th>${tds}</tr>`;
+        return `<tr><th class="row-hdr" data-mrow="${src.node_no}">${renderMatrixNodeCell(src, false)}</th>${tds}</tr>`;
       }).join('');
 
       host.innerHTML = legendHTML(rangeHint)
@@ -1598,6 +1710,11 @@
 
     document.getElementById('np-search').addEventListener('input', (e) => { state.npQuery = e.target.value; renderNetProcTab(); });
     document.getElementById('np-sort').addEventListener('change', (e) => { state.npSort = e.target.value; renderNetProcTab(); });
+    document.getElementById('netproc-container').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-copy-ip]');
+      if (!btn) return;
+      void copyMonitorIP(btn.getAttribute('data-copy-ip'), btn);
+    });
     document.querySelectorAll('[data-np-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.npFilter = btn.getAttribute('data-np-filter') || 'all';

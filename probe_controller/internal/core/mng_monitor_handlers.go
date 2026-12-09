@@ -17,8 +17,12 @@ type mngMonitorProbeOverviewItem struct {
 	VendorName           string             `json:"vendor_name,omitempty"`
 	VendorURL            string             `json:"vendor_url,omitempty"`
 	Locations            []string           `json:"locations,omitempty"`
+	IPv4Locations        []string           `json:"ipv4_locations,omitempty"`
+	IPv6Locations        []string           `json:"ipv6_locations,omitempty"`
 	IPv4                 []string           `json:"ipv4,omitempty"`
 	IPv6                 []string           `json:"ipv6,omitempty"`
+	IPLocations          map[string]string  `json:"ip_locations,omitempty"`
+	IPCarriers           map[string]string  `json:"ip_carriers,omitempty"`
 	IPv4Carrier          string             `json:"ipv4_carrier,omitempty"`
 	IPv6Carrier          string             `json:"ipv6_carrier,omitempty"`
 	Online               bool               `json:"online"`
@@ -181,6 +185,7 @@ func buildMngMonitorOverviewItems() []mngMonitorProbeOverviewItem {
 		}
 		rt, hasRT := getProbeRuntime(nodeID)
 		v4Carrier, v6Carrier := dashboardProbeRuntimeCarriers(rt)
+		v4Locations, v6Locations := dashboardProbeRuntimeLocationsByFamily(rt)
 		startDay := normalizeMonthlyTrafficStartDay(node.MonthlyTrafficStartDay)
 		traffic, err := loadProbeTrafficUsage(nodeID, startDay, now)
 		if err != nil {
@@ -209,8 +214,12 @@ func buildMngMonitorOverviewItems() []mngMonitorProbeOverviewItem {
 			VendorName:           strings.TrimSpace(node.VendorName),
 			VendorURL:            strings.TrimSpace(node.VendorURL),
 			Locations:            dashboardProbeRuntimeLocations(rt),
+			IPv4Locations:        v4Locations,
+			IPv6Locations:        v6Locations,
 			IPv4:                 append([]string{}, rt.IPv4...),
 			IPv6:                 append([]string{}, rt.IPv6...),
+			IPLocations:          cloneMonitorStringMap(rt.IPLocations),
+			IPCarriers:           cloneMonitorStringMap(rt.IPCarriers),
 			IPv4Carrier:          v4Carrier,
 			IPv6Carrier:          v6Carrier,
 			Online:               rt.Online,
@@ -255,6 +264,7 @@ func buildMngMonitorNetworkMatrix() mngMonitorNetworkMatrixPayload {
 	taskByID := make(map[string]probeNetworkMonitorTaskRecord, len(rawTasks))
 	taskStaleWindow := make(map[string]time.Duration, len(rawTasks))
 	taskAssignedNodes := make(map[string]map[string]bool, len(rawTasks))
+	enabledNodeIDs := make(map[string]bool)
 	for _, task := range rawTasks {
 		taskID := strings.TrimSpace(task.ID)
 		if taskID == "" || isProbeMeshTaskID(taskID) {
@@ -270,6 +280,9 @@ func buildMngMonitorNetworkMatrix() mngMonitorNetworkMatrixPayload {
 		for _, id := range task.NodeIDs {
 			if clean := normalizeProbeNodeID(id); clean != "" {
 				assigned[clean] = true
+				if task.Enabled {
+					enabledNodeIDs[clean] = true
+				}
 			}
 		}
 		taskAssignedNodes[taskID] = assigned
@@ -297,7 +310,7 @@ func buildMngMonitorNetworkMatrix() mngMonitorNetworkMatrixPayload {
 
 	for _, node := range rawNodes {
 		nodeID := normalizeProbeNodeID(strconv.Itoa(node.NodeNo))
-		if nodeID == "" {
+		if nodeID == "" || !enabledNodeIDs[nodeID] {
 			continue
 		}
 		rt, _ := getProbeRuntime(nodeID)
@@ -394,11 +407,11 @@ func buildMngMonitorNetworkMatrix() mngMonitorNetworkMatrixPayload {
 
 		for _, target := range out.Targets {
 			assigned := taskAssignedNodes[target.ID][node.NodeID] && target.Enabled
-			latestRec, hasLatest := latestByTask[target.ID]
-			pts := bucketDashboardWeightedNetworkPoints(weightedByTask[target.ID], "hour24")
-			if !assigned && !hasLatest && len(pts) == 0 {
+			if !assigned {
 				continue
 			}
+			latestRec, hasLatest := latestByTask[target.ID]
+			pts := bucketDashboardWeightedNetworkPoints(weightedByTask[target.ID], "hour24")
 			cell := mngMonitorNetworkMatrixCell{
 				NodeID:       node.NodeID,
 				TaskID:       target.ID,
@@ -448,6 +461,7 @@ func buildMngMonitorRouteProbePayload() mngMonitorRouteProbePayload {
 
 	taskStaleWindow := make(map[string]time.Duration, len(rawTasks))
 	taskAssignedNodes := make(map[string]map[string]bool, len(rawTasks))
+	enabledRouteNodeIDs := make(map[string]bool)
 	for _, task := range rawTasks {
 		taskID := strings.TrimSpace(task.ID)
 		if taskID == "" {
@@ -457,6 +471,9 @@ func buildMngMonitorRouteProbePayload() mngMonitorRouteProbePayload {
 		for _, id := range task.NodeIDs {
 			if clean := normalizeProbeNodeID(id); clean != "" {
 				assigned[clean] = true
+				if task.Enabled {
+					enabledRouteNodeIDs[clean] = true
+				}
 			}
 		}
 		taskAssignedNodes[taskID] = assigned
@@ -481,7 +498,7 @@ func buildMngMonitorRouteProbePayload() mngMonitorRouteProbePayload {
 
 	for _, node := range rawNodes {
 		nodeID := normalizeProbeNodeID(strconv.Itoa(node.NodeNo))
-		if nodeID == "" {
+		if nodeID == "" || !enabledRouteNodeIDs[nodeID] {
 			continue
 		}
 		rt, _ := getProbeRuntime(nodeID)
@@ -519,10 +536,10 @@ func buildMngMonitorRouteProbePayload() mngMonitorRouteProbePayload {
 	for _, node := range out.Nodes {
 		for _, target := range out.Targets {
 			assigned := taskAssignedNodes[target.ID][node.NodeID] && target.Enabled
-			rec, hasLatest := latestByKey[node.NodeID+"|"+target.ID]
-			if !assigned && !hasLatest {
+			if !assigned {
 				continue
 			}
+			rec, hasLatest := latestByKey[node.NodeID+"|"+target.ID]
 			cell := mngMonitorRouteProbeCell{
 				NodeID:         node.NodeID,
 				TaskID:         target.ID,
@@ -559,4 +576,15 @@ func buildMngMonitorRouteProbePayload() mngMonitorRouteProbePayload {
 	}
 
 	return out
+}
+
+func cloneMonitorStringMap(src map[string]string) map[string]string {
+	if len(src) == 0 {
+		return nil
+	}
+	dst := make(map[string]string, len(src))
+	for k, v := range src {
+		dst[k] = v
+	}
+	return dst
 }

@@ -135,6 +135,7 @@ func TestRouteProbeControllerASNEnrichmentAndMonitorAPI(t *testing.T) {
 	ProbeStore = &probeConfigStore{data: probeConfigData{
 		ProbeNodes: []probeNodeRecord{
 			{NodeNo: 1, NodeName: "gz-node", TargetSystem: "linux"},
+			{NodeNo: 2, NodeName: "disabled-node", TargetSystem: "linux"},
 		},
 		RouteProbeTasks: []probeRouteProbeTaskRecord{
 			{
@@ -195,8 +196,8 @@ func TestRouteProbeControllerASNEnrichmentAndMonitorAPI(t *testing.T) {
 	if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
 		t.Fatalf("decode monitor route probe payload: %v", err)
 	}
-	if len(payload.Targets) != 1 || len(payload.Nodes) != 1 || len(payload.Cells) != 1 {
-		t.Fatalf("unexpected monitor route probe payload: %+v", payload)
+	if len(payload.Targets) != 1 || len(payload.Nodes) != 1 || payload.Nodes[0].NodeID != "1" || len(payload.Cells) != 1 {
+		t.Fatalf("unexpected monitor route probe payload (disabled node 2 should be excluded): %+v", payload)
 	}
 	cell := payload.Cells[0]
 	if !cell.Available || !cell.Reached || cell.HopCount != 6 || len(cell.ASNPath) != 3 || cell.Hops[5].ASN != 13335 {
