@@ -111,8 +111,8 @@
     .matrix-table thead th.is-hover-axis, .matrix-table tbody th.is-hover-axis { background: #1b283c; }
     .matrix-td { width: 158px; background: rgba(11, 18, 30, .65); transition: background .1s ease; }
     .matrix-table.rp-matrix th, .matrix-table.rp-matrix td { padding: 4px 5px; }
-    .matrix-table.rp-matrix thead th.corner, .matrix-table.rp-matrix tbody th.row-hdr { width: 124px; }
-    .matrix-table.rp-matrix thead th:not(.corner), .matrix-table.rp-matrix .matrix-td { width: 116px; }
+    .matrix-table.rp-matrix thead th.corner, .matrix-table.rp-matrix tbody th.row-hdr { width: 120px; }
+    .matrix-table.rp-matrix thead th:not(.corner), .matrix-table.rp-matrix .matrix-td { width: 86px; }
     .matrix-td.is-hover-cross { background: rgba(88, 166, 255, .09); }
     .matrix-td.self { background: repeating-linear-gradient(-45deg, rgba(148, 163, 184, .06), rgba(148, 163, 184, .06) 5px, transparent 5px, transparent 10px); text-align: center; color: var(--text-muted); }
     .matrix-td.empty { text-align: center; color: rgba(148, 163, 184, .3); font-size: 13px; }
@@ -1353,8 +1353,8 @@
           return `<td class="matrix-td" data-mrow="${escapeHTML(node.node_id)}" data-mcol="${escapeHTML(t.id)}">
             <button type="button" class="rp-cell-btn${selected ? ' selected' : ''}${stale ? ' stale' : ''}" data-rp-select-key="${escapeHTML(key)}" title="${escapeHTML(cellTip)}">
               <div class="rp-cell-top">
-                <span class="probe-24h-rt"><span class="probe-24h-lat mono" style="color:${latColor}">${escapeHTML(latText)}</span>${hopBadge}</span>
-                <span class="fresh-mini mono">${escapeHTML(freshText)}</span>
+                <span class="probe-24h-lat mono" style="color:${latColor}">${escapeHTML(latText)}</span>
+                ${hopBadge}
               </div>
               ${asnLineHTML}
             </button>
@@ -1366,7 +1366,7 @@
         </tr>`;
       }).join('');
 
-      const rpTableW = 124 + targets.length * 116;
+      const rpTableW = 120 + targets.length * 86;
       matrixHost.innerHTML = `<div class="legend-row">
         <span>点击矩阵中任意探针 × 目标单元格，下方立即展示完整逐跳 IP、延迟、ASN 与归属地</span>
         <span class="legend-items">
