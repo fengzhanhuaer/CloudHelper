@@ -1802,6 +1802,8 @@ func registerProbeLocalConsoleRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/local/api/virtual_router/packets/checksum_capture", probeLocalVirtualRouterChecksumCaptureHandler)
 	mux.HandleFunc("/local/api/virtual_router/connections", probeLocalVirtualRouterConnectionsHandler)
 	mux.HandleFunc("/local/api/virtual_router/exit_traffic", probeLocalVirtualRouterExitTrafficHandler)
+	mux.HandleFunc("/local/api/virtual_router/node_traffic", probeLocalVirtualRouterNodeTrafficHandler)
+	mux.HandleFunc("/local/api/virtual_router/domain_traffic", probeLocalVirtualRouterDomainTrafficHandler)
 	mux.HandleFunc("/local/api/virtual_router/domain_observations", probeLocalVirtualRouterDomainObservationsHandler)
 	mux.HandleFunc("/local/api/virtual_router/debug", probeLocalVirtualRouterDebugHandler)
 	mux.HandleFunc("/local/api/virtual_router/debug/logs", probeLocalVirtualRouterDebugLogsHandler)
@@ -3006,6 +3008,60 @@ func probeLocalVirtualRouterExitTrafficHandler(w http.ResponseWriter, r *http.Re
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{"items": probeExitTraffic.snapshot()})
+}
+
+func probeLocalVirtualRouterNodeTrafficHandler(w http.ResponseWriter, r *http.Request) {
+	if _, ok := requireProbeLocalSession(w, r); !ok {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, probeVRTrafficStats.snapshotNodes(lookupProbeVirtualRouterLivePeerName))
+	case http.MethodPost:
+		var req struct {
+			Action string `json:"action"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+			return
+		}
+		if strings.TrimSpace(req.Action) != "reset" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported action"})
+			return
+		}
+		probeVRTrafficStats.resetNodes()
+		writeJSON(w, http.StatusOK, probeVRTrafficStats.snapshotNodes(lookupProbeVirtualRouterLivePeerName))
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func probeLocalVirtualRouterDomainTrafficHandler(w http.ResponseWriter, r *http.Request) {
+	if _, ok := requireProbeLocalSession(w, r); !ok {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, probeVRTrafficStats.snapshotDomains())
+	case http.MethodPost:
+		var req struct {
+			Action string `json:"action"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+			return
+		}
+		if strings.TrimSpace(req.Action) != "reset" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported action"})
+			return
+		}
+		probeVRTrafficStats.resetDomains()
+		writeJSON(w, http.StatusOK, probeVRTrafficStats.snapshotDomains())
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
 }
 
 func probeLocalVirtualRouterDomainObservationsHandler(w http.ResponseWriter, r *http.Request) {

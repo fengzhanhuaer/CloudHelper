@@ -242,6 +242,9 @@ func handleProbeVirtualRouterFakeIPExitICMPEchoRequest(runtime *probeVirtualRout
 			log.Printf("probe virtual router fake ip icmp exit ok: route=%s fake_ip=%s target=%s src=%s dst=%s id=%d seq=%d path=%s", probeVirtualRouterRuntimeLogRouteID(runtime), info.DestinationIP, targetIP, replyInfo.SourceIP, replyInfo.DestinationIP, replyInfo.ID, replyInfo.Sequence, strings.Join(replyPath, ">"))
 		}
 		recordProbeVirtualRouterFakeIPExitHit(entry.Domain)
+		if probeVirtualRouterIPInCurrentFakeCIDR(entry.FakeIP) {
+			recordProbeVirtualRouterFakeIPDomainTraffic(entry.Domain, entry.FakeIP, uint64(len(packet)), uint64(len(reply)))
+		}
 	}()
 	log.Printf("probe virtual router fake ip icmp exit start: route=%s src=%s fake_ip=%s domain=%s targets=%s id=%d seq=%d path=%s", probeVirtualRouterRuntimeLogRouteID(runtime), info.SourceIP, info.DestinationIP, strings.TrimSpace(entry.Domain), strings.Join(targetIPs, ","), info.ID, info.Sequence, strings.Join(path, ">"))
 	return true
@@ -587,7 +590,11 @@ func relayProbeVirtualRouterExitTCP(inbound net.Conn, localAddress tcpip.Address
 	recordProbeVirtualRouterFakeIPExitHit(entry.Domain)
 	traffic := trackProbeExitTraffic(target, outbound.RemoteAddr())
 	defer probeExitTraffic.close(traffic)
-	relayProbeVirtualRouterExitTCPConns(inbound, outbound, traffic)
+	fakeDomain, fakeIP := "", ""
+	if probeVirtualRouterIPInCurrentFakeCIDR(entry.FakeIP) {
+		fakeDomain, fakeIP = entry.Domain, entry.FakeIP
+	}
+	relayProbeVirtualRouterExitTCPConnsWithDomain(inbound, outbound, traffic, fakeDomain, fakeIP)
 }
 
 func (n *probeVirtualRouterExitNetstack) handleUDPForwarder(req *udp.ForwarderRequest) {
@@ -625,7 +632,11 @@ func relayProbeVirtualRouterExitUDP(inbound *gonet.UDPConn, localAddress tcpip.A
 	recordProbeVirtualRouterFakeIPExitHit(entry.Domain)
 	traffic := trackProbeExitTraffic(target, outbound.RemoteAddr())
 	defer probeExitTraffic.close(traffic)
-	relayProbeVirtualRouterExitUDPConns(inbound, outbound, traffic)
+	fakeDomain, fakeIP := "", ""
+	if probeVirtualRouterIPInCurrentFakeCIDR(entry.FakeIP) {
+		fakeDomain, fakeIP = entry.Domain, entry.FakeIP
+	}
+	relayProbeVirtualRouterExitUDPConnsWithDomain(inbound, outbound, traffic, fakeDomain, fakeIP)
 }
 
 func probeVirtualRouterFakeIPTargetsFromTransportID(addr tcpip.Address, port uint16) ([]string, probeVirtualRouterFakeIPEntry, error) {
@@ -999,6 +1010,10 @@ func probeVirtualRouterExitIPCandidates(ips []string) []string {
 var probeVirtualRouterExitActiveTCPRelays atomic.Int64
 
 func relayProbeVirtualRouterExitTCPConns(inbound net.Conn, outbound net.Conn, traffic *probeExitTrafficEntry) {
+	relayProbeVirtualRouterExitTCPConnsWithDomain(inbound, outbound, traffic, "", "")
+}
+
+func relayProbeVirtualRouterExitTCPConnsWithDomain(inbound net.Conn, outbound net.Conn, traffic *probeExitTrafficEntry, fakeDomain, fakeIP string) {
 	probeVirtualRouterExitActiveTCPRelays.Add(1)
 	defer probeVirtualRouterExitActiveTCPRelays.Add(-1)
 	defer inbound.Close()
@@ -1008,11 +1023,16 @@ func relayProbeVirtualRouterExitTCPConns(inbound net.Conn, outbound net.Conn, tr
 	if traffic != nil {
 		up, down = &traffic.up, &traffic.down
 	}
+	var onUp, onDown func(uint64)
+	if strings.TrimSpace(fakeDomain) != "" {
+		onUp = func(n uint64) { recordProbeVirtualRouterFakeIPDomainTraffic(fakeDomain, fakeIP, n, 0) }
+		onDown = func(n uint64) { recordProbeVirtualRouterFakeIPDomainTraffic(fakeDomain, fakeIP, 0, n) }
+	}
 	go func() {
-		done <- pipeProbeVirtualRouterExitConnHalf(outbound, inbound, up)
+		done <- pipeProbeVirtualRouterExitConnHalf(outbound, inbound, up, onUp)
 	}()
 	go func() {
-		done <- pipeProbeVirtualRouterExitConnHalf(inbound, outbound, down)
+		done <- pipeProbeVirtualRouterExitConnHalf(inbound, outbound, down, onDown)
 	}()
 	// io.CopyBuffer returns nil on EOF. Any error requires a full close to
 	// interrupt the other direction, which may still be blocked on a read.
@@ -1028,11 +1048,11 @@ func relayProbeVirtualRouterExitTCPConns(inbound net.Conn, outbound net.Conn, tr
 	}
 }
 
-func pipeProbeVirtualRouterExitConnHalf(dst net.Conn, src net.Conn, counter *atomic.Uint64) error {
+func pipeProbeVirtualRouterExitConnHalf(dst net.Conn, src net.Conn, counter *atomic.Uint64, onBytes func(uint64)) error {
 	buf := make([]byte, probeVirtualRouterExitTCPRelayCopyBufferBytes)
 	writer := io.Writer(dst)
-	if counter != nil {
-		writer = probeExitTrafficWriter{Writer: dst, counter: counter}
+	if counter != nil || onBytes != nil {
+		writer = probeExitTrafficWriter{Writer: dst, counter: counter, onBytes: onBytes}
 	}
 	_, err := io.CopyBuffer(writer, src, buf)
 	if err != nil {
@@ -1064,11 +1084,26 @@ func shutdownProbeVirtualRouterExitConnRead(conn net.Conn) {
 }
 
 func relayProbeVirtualRouterExitUDPConns(inbound *gonet.UDPConn, outbound net.Conn, traffic *probeExitTrafficEntry) {
+	relayProbeVirtualRouterExitUDPConnsWithDomain(inbound, outbound, traffic, "", "")
+}
+
+func relayProbeVirtualRouterExitUDPConnsWithDomain(inbound *gonet.UDPConn, outbound net.Conn, traffic *probeExitTrafficEntry, fakeDomain, fakeIP string) {
 	done := make(chan struct{}, 2)
 	up, down := io.Writer(outbound), io.Writer(inbound)
+	var upCounter, downCounter *atomic.Uint64
 	if traffic != nil {
-		up = probeExitTrafficWriter{Writer: outbound, counter: &traffic.up}
-		down = probeExitTrafficWriter{Writer: inbound, counter: &traffic.down}
+		upCounter, downCounter = &traffic.up, &traffic.down
+	}
+	var onUp, onDown func(uint64)
+	if strings.TrimSpace(fakeDomain) != "" {
+		onUp = func(n uint64) { recordProbeVirtualRouterFakeIPDomainTraffic(fakeDomain, fakeIP, n, 0) }
+		onDown = func(n uint64) { recordProbeVirtualRouterFakeIPDomainTraffic(fakeDomain, fakeIP, 0, n) }
+	}
+	if upCounter != nil || onUp != nil {
+		up = probeExitTrafficWriter{Writer: outbound, counter: upCounter, onBytes: onUp}
+	}
+	if downCounter != nil || onDown != nil {
+		down = probeExitTrafficWriter{Writer: inbound, counter: downCounter, onBytes: onDown}
 	}
 	go func() {
 		_, _ = io.Copy(up, inbound)

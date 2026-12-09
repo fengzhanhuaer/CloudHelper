@@ -3698,6 +3698,7 @@ func handleProbeVirtualRouterTUNPacket(packet []byte) bool {
 		scheduleProbeVirtualRouterFakeIPVerifyForPacket(packet, path, "forward_error")
 		return true
 	}
+	recordProbeVirtualRouterFakeIPPacketTraffic(packet, true)
 	recordProbeVirtualRouterRecentPacket("tun_rx", "forward", nil, packet, path, false, nil)
 	return true
 }
@@ -4755,6 +4756,9 @@ func (s *probeVirtualRouterFrameLink) enqueueOwnedProbeVirtualRouterFrame(frame 
 			s.detachCarrierWithReason(token, "immediate_write_error", err)
 			return err
 		}
+		if frame.MainType != routewire.KeepaliveMain {
+			recordProbeVirtualRouterPeerRuntimeTraffic(s.runtime, uint64(probeVirtualRouterFrameEnvelopeHeaderSize+len(frame.Control)+len(frame.Data)), 0)
+		}
 		token.markWrite()
 		s.touch()
 		return nil
@@ -4891,6 +4895,13 @@ func (s *probeVirtualRouterFrameLink) runCarrierTXWorker(token *probeVirtualRout
 		err := writeProbeVirtualRouterWireFramesRaw(token.conn, frames)
 		s.recordTXWriteBatch(time.Since(writeStartedAt), len(frames), batchBytes)
 		if err == nil {
+			var peerUpBytes uint64
+			for _, sentFrame := range frames {
+				if sentFrame.MainType != routewire.KeepaliveMain {
+					peerUpBytes += uint64(probeVirtualRouterFrameEnvelopeHeaderSize + len(sentFrame.Control) + len(sentFrame.Data))
+				}
+			}
+			recordProbeVirtualRouterPeerRuntimeTraffic(s.runtime, peerUpBytes, 0)
 			token.markWrite()
 			recordProbeVirtualRouterRuntimeCarrierTXSuccess(s.runtime)
 			s.touch()
@@ -5191,6 +5202,7 @@ func (s *probeVirtualRouterFrameLink) runCarrierRXWorker(token *probeVirtualRout
 			s.touch()
 			continue
 		}
+		recordProbeVirtualRouterPeerRuntimeTraffic(s.runtime, 0, uint64(probeVirtualRouterFrameEnvelopeHeaderSize+len(frame.Control)+len(frame.Data)))
 		frame = appendProbeVirtualRouterWireFrameICMPTrace(frame, s.runtime, s.requestPath, "carrier_rx")
 		if shouldHandleProbeVirtualRouterFrameInRXWorker(s.runtime, frame, s.requestPath) {
 			if err := handleProbeVirtualRouterFrame(s.runtime, s, frame, s.requestPath); err != nil {
@@ -7171,6 +7183,7 @@ func handleProbeVirtualRouterIPFrame(runtime *probeVirtualRouterRuntime, link *p
 				log.Printf("probe virtual router icmp local deliver ok: route=%s runtime_node=%s kind=%s src=%s dst=%s id=%d seq=%d local_ip=%s write_ms=%d bytes=%d", probeVirtualRouterRuntimeLogRouteID(runtime), currentProbeVirtualRouterLocalNodeIDForRuntime(runtime), info.Kind, info.SourceIP, info.DestinationIP, info.ID, info.Sequence, localIP, probeDurationMilliseconds(time.Since(deliverStartedAt)), len(packet))
 			}
 		}
+		recordProbeVirtualRouterFakeIPPacketTraffic(packet, false)
 		recordProbeVirtualRouterRuntimePacketDelivered(runtime, len(packet))
 		recordProbeVirtualRouterRecentPacket("frame_rx", "deliver", runtime, packet, path, true, nil)
 		return nil
@@ -7205,6 +7218,7 @@ func handleProbeVirtualRouterIPFrame(runtime *probeVirtualRouterRuntime, link *p
 		recordProbeVirtualRouterRecentPacket("frame_rx", "forward_error", runtime, packet, path, false, err)
 		return err
 	}
+	recordProbeVirtualRouterRelayFakeIPPacketTraffic(packet)
 	recordProbeVirtualRouterRecentPacket("frame_rx", "forward", runtime, packet, path, false, nil)
 	return nil
 }

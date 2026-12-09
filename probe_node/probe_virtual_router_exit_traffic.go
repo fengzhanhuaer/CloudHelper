@@ -178,12 +178,18 @@ func trackProbeExitTraffic(target probeVirtualRouterExitTarget, remote net.Addr)
 type probeExitTrafficWriter struct {
 	io.Writer
 	counter *atomic.Uint64
+	onBytes func(uint64)
 }
 
 func (w probeExitTrafficWriter) Write(p []byte) (int, error) {
 	n, err := w.Writer.Write(p)
 	if n > 0 {
-		w.counter.Add(uint64(n))
+		if w.counter != nil {
+			w.counter.Add(uint64(n))
+		}
+		if w.onBytes != nil {
+			w.onBytes(uint64(n))
+		}
 	}
 	return n, err
 }

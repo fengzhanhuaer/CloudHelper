@@ -266,9 +266,45 @@
       font: inherit;
       white-space: nowrap;
     }
-    #exitTrafficTab th[aria-sort="ascending"] button::after { content: " ↑"; }
-    #exitTrafficTab th[aria-sort="descending"] button::after { content: " ↓"; }
-    #exitTrafficTab td { overflow-wrap: anywhere; }
+    #exitTrafficTab th[aria-sort="ascending"] button::after,
+    #nodeTrafficTab th[aria-sort="ascending"] button::after,
+    #domainTrafficTab th[aria-sort="ascending"] button::after { content: " ↑"; }
+    #exitTrafficTab th[aria-sort="descending"] button::after,
+    #nodeTrafficTab th[aria-sort="descending"] button::after,
+    #domainTrafficTab th[aria-sort="descending"] button::after { content: " ↓"; }
+    #exitTrafficTab td,
+    #nodeTrafficTab td,
+    #domainTrafficTab td { overflow-wrap: anywhere; }
+    .traffic-stats-table th,
+    .traffic-stats-table td {
+      padding: 6px 8px;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    .traffic-stats-table th.group-head {
+      text-align: center;
+      border-bottom: 1px solid var(--border);
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .traffic-stats-table td.num,
+    .traffic-stats-table th.num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    .traffic-stats-table td.sum-cell {
+      font-weight: 600;
+    }
+    .traffic-stats-table td.entity-cell {
+      white-space: normal;
+      min-width: 150px;
+      max-width: 260px;
+    }
+    .traffic-sub-meta {
+      display: block;
+      font-size: 11px;
+      color: var(--muted);
+    }
     .status-cards {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -381,6 +417,8 @@
       <button class="subtab" data-tab="buffers" type="button" role="tab" aria-selected="false">缓冲状态</button>
       <button class="subtab" data-tab="connections" type="button" role="tab" aria-selected="false">最近连接</button>
       <button class="subtab" data-tab="exitTraffic" type="button" role="tab" aria-selected="false">出口流量</button>
+      <button class="subtab" data-tab="nodeTraffic" type="button" role="tab" aria-selected="false">节点流量</button>
+      <button class="subtab" data-tab="domainTraffic" type="button" role="tab" aria-selected="false">域名流量</button>
       <button class="subtab" data-tab="dnsRecords" type="button" role="tab" aria-selected="false">DNS 查询记录</button>
       <button class="subtab" data-tab="dnsFilter" type="button" role="tab" aria-selected="false">DNS 拦截</button>
       <button class="subtab" data-tab="packets" type="button" role="tab" aria-selected="false">最近报文</button>
@@ -797,6 +835,132 @@
       </section>
     </div>
 
+    <div id="nodeTrafficTab" class="tab-panel">
+      <section class="card">
+        <div class="section-head">
+          <h2>节点流量统计</h2>
+          <div class="packet-actions" style="margin:0;">
+            <button id="nodeTrafficRefreshBtn" type="button" class="secondary">刷新</button>
+            <button id="nodeTrafficResetBtn" type="button" class="secondary">清空统计</button>
+          </div>
+        </div>
+        <p class="hint">统计本节点与其他虚拟路由节点之间的通讯流量（按本地日期与月份自动归零，持久化保存；超过 90 天无流量的历史记录自动清理）。</p>
+        <div class="status-cards" id="nodeTrafficSummary">
+          <div class="status-card">
+            <div class="hint" id="nodeTrafficTodayLabel">今日总流量</div>
+            <div class="mono" id="nodeTrafficTodayTotal" style="font-size:16px;font-weight:600;">0 B</div>
+            <div class="traffic-sub-meta mono" id="nodeTrafficTodayBreakdown">↑ 0 B · ↓ 0 B</div>
+          </div>
+          <div class="status-card">
+            <div class="hint" id="nodeTrafficMonthLabel">本月总流量</div>
+            <div class="mono" id="nodeTrafficMonthTotal" style="font-size:16px;font-weight:600;">0 B</div>
+            <div class="traffic-sub-meta mono" id="nodeTrafficMonthBreakdown">↑ 0 B · ↓ 0 B</div>
+          </div>
+          <div class="status-card">
+            <div class="hint">累计总流量</div>
+            <div class="mono" id="nodeTrafficAllTotal" style="font-size:16px;font-weight:600;">0 B</div>
+            <div class="traffic-sub-meta mono" id="nodeTrafficAllBreakdown">↑ 0 B · ↓ 0 B</div>
+          </div>
+        </div>
+        <div class="packet-controls">
+          <div class="field">
+            <label for="nodeTrafficSearch">搜索节点</label>
+            <input id="nodeTrafficSearch" type="search" placeholder="节点 ID 或名称" />
+          </div>
+        </div>
+        <p id="nodeTrafficMessage" class="hint" role="status">正在读取…</p>
+        <div class="table-wrap">
+          <table class="traffic-stats-table">
+            <thead>
+              <tr>
+                <th scope="col" rowspan="2"><button class="exit-traffic-sort" data-node-sort="node_name" type="button">对端节点</button></th>
+                <th scope="colgroup" colspan="3" class="group-head">今日</th>
+                <th scope="colgroup" colspan="3" class="group-head">本月</th>
+                <th scope="colgroup" colspan="3" class="group-head">累计</th>
+              </tr>
+              <tr>
+                <th scope="col" class="num"><button class="exit-traffic-sort" data-node-sort="today_up" type="button">上行</button></th>
+                <th scope="col" class="num"><button class="exit-traffic-sort" data-node-sort="today_down" type="button">下行</button></th>
+                <th scope="col" class="num"><button class="exit-traffic-sort" data-node-sort="today_total" type="button">总和</button></th>
+                <th scope="col" class="num"><button class="exit-traffic-sort" data-node-sort="month_up" type="button">上行</button></th>
+                <th scope="col" class="num"><button class="exit-traffic-sort" data-node-sort="month_down" type="button">下行</button></th>
+                <th scope="col" class="num"><button class="exit-traffic-sort" data-node-sort="month_total" type="button">总和</button></th>
+                <th scope="col" class="num"><button class="exit-traffic-sort" data-node-sort="total_up" type="button">上行</button></th>
+                <th scope="col" class="num"><button class="exit-traffic-sort" data-node-sort="total_down" type="button">下行</button></th>
+                <th scope="col" class="num"><button class="exit-traffic-sort" data-node-sort="total_bytes" type="button">总和</button></th>
+              </tr>
+            </thead>
+            <tbody id="nodeTrafficRows"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <div id="domainTrafficTab" class="tab-panel">
+      <section class="card">
+        <div class="section-head">
+          <h2>域名流量统计（Fake IP）</h2>
+          <div class="packet-actions" style="margin:0;">
+            <button id="domainTrafficRefreshBtn" type="button" class="secondary">刷新</button>
+            <button id="domainTrafficResetBtn" type="button" class="secondary">清空统计</button>
+          </div>
+        </div>
+        <p class="hint">按 Fake IP 对应的域名归总虚拟路由流量（按本地日期与月份自动归零，持久化保存；超出容量的域名计入「其他域名」，超过 90 天无流量的历史记录自动清理）。</p>
+        <div class="status-cards" id="domainTrafficSummary">
+          <div class="status-card">
+            <div class="hint" id="domainTrafficTodayLabel">今日总流量</div>
+            <div class="mono" id="domainTrafficTodayTotal" style="font-size:16px;font-weight:600;">0 B</div>
+            <div class="traffic-sub-meta mono" id="domainTrafficTodayBreakdown">↑ 0 B · ↓ 0 B</div>
+          </div>
+          <div class="status-card">
+            <div class="hint" id="domainTrafficMonthLabel">本月总流量</div>
+            <div class="mono" id="domainTrafficMonthTotal" style="font-size:16px;font-weight:600;">0 B</div>
+            <div class="traffic-sub-meta mono" id="domainTrafficMonthBreakdown">↑ 0 B · ↓ 0 B</div>
+          </div>
+          <div class="status-card">
+            <div class="hint">累计总流量</div>
+            <div class="mono" id="domainTrafficAllTotal" style="font-size:16px;font-weight:600;">0 B</div>
+            <div class="traffic-sub-meta mono" id="domainTrafficAllBreakdown">↑ 0 B · ↓ 0 B</div>
+          </div>
+        </div>
+        <div class="packet-controls">
+          <div class="field">
+            <label for="domainTrafficSearch">搜索域名</label>
+            <input id="domainTrafficSearch" type="search" placeholder="域名或 Fake IP" />
+          </div>
+        </div>
+        <p id="domainTrafficMessage" class="hint" role="status">正在读取…</p>
+        <div class="table-wrap">
+          <table class="traffic-stats-table">
+            <thead>
+              <tr>
+                <th scope="col" rowspan="2"><button class="exit-traffic-sort" data-domain-sort="domain" type="button">域名</button></th>
+                <th scope="colgroup" colspan="3" class="group-head">今日</th>
+                <th scope="colgroup" colspan="3" class="group-head">本月</th>
+                <th scope="colgroup" colspan="3" class="group-head">累计</th>
+              </tr>
+              <tr>
+                <th scope="col" class="num"><button class="exit-traffic-sort" data-domain-sort="today_up" type="button">上行</button></th>
+                <th scope="col" class="num"><button class="exit-traffic-sort" data-domain-sort="today_down" type="button">下行</button></th>
+                <th scope="col" class="num"><button class="exit-traffic-sort" data-domain-sort="today_total" type="button">总和</button></th>
+                <th scope="col" class="num"><button class="exit-traffic-sort" data-domain-sort="month_up" type="button">上行</button></th>
+                <th scope="col" class="num"><button class="exit-traffic-sort" data-domain-sort="month_down" type="button">下行</button></th>
+                <th scope="col" class="num"><button class="exit-traffic-sort" data-domain-sort="month_total" type="button">总和</button></th>
+                <th scope="col" class="num"><button class="exit-traffic-sort" data-domain-sort="total_up" type="button">上行</button></th>
+                <th scope="col" class="num"><button class="exit-traffic-sort" data-domain-sort="total_down" type="button">下行</button></th>
+                <th scope="col" class="num"><button class="exit-traffic-sort" data-domain-sort="total_bytes" type="button">总和</button></th>
+              </tr>
+            </thead>
+            <tbody id="domainTrafficRows"></tbody>
+          </table>
+        </div>
+        <div class="packet-actions">
+          <button id="domainTrafficPrev" type="button" class="secondary" disabled>上一页</button>
+          <button id="domainTrafficNext" type="button" class="secondary" disabled>下一页</button>
+        </div>
+      </section>
+    </div>
+
     <div id="connectionsTab" class="tab-panel">
       <section class="card">
         <h2>最近连接与 DNS</h2>
@@ -1035,6 +1199,17 @@
     let exitTrafficSort = 'down_bytes_per_sec';
     let exitTrafficDescending = true;
     let exitTrafficLoading = false;
+    const trafficStatNumericFields = ['today_up', 'today_down', 'today_total', 'month_up', 'month_down', 'month_total', 'total_up', 'total_down', 'total_bytes'];
+    let nodeTrafficSnapshot = { items: [], summary: {} };
+    let nodeTrafficSort = 'today_total';
+    let nodeTrafficDescending = true;
+    let nodeTrafficLoading = false;
+    const domainTrafficPageSize = 50;
+    let domainTrafficSnapshot = { items: [], summary: {} };
+    let domainTrafficPage = 0;
+    let domainTrafficSort = 'today_total';
+    let domainTrafficDescending = true;
+    let domainTrafficLoading = false;
     let connectionFilterText = '';
     let connectionType = 'all';
     let connectionSnapshot = { items: [] };
@@ -2324,6 +2499,163 @@
       }
     }
 
+    function renderTrafficSummaryCards(prefix, snapshot) {
+      const summary = (snapshot && snapshot.summary) || {};
+      const todayDate = snapshot && snapshot.today_date ? ' (' + snapshot.today_date + ')' : '';
+      const monthKey = snapshot && snapshot.month_key ? ' (' + snapshot.month_key + ')' : '';
+      setText(prefix + 'TodayLabel', '今日总流量' + todayDate);
+      setText(prefix + 'MonthLabel', '本月总流量' + monthKey);
+      setText(prefix + 'TodayTotal', formatBytes(summary.today_total || 0));
+      setText(prefix + 'TodayBreakdown', '↑ ' + formatBytes(summary.today_up || 0) + ' · ↓ ' + formatBytes(summary.today_down || 0));
+      setText(prefix + 'MonthTotal', formatBytes(summary.month_total || 0));
+      setText(prefix + 'MonthBreakdown', '↑ ' + formatBytes(summary.month_up || 0) + ' · ↓ ' + formatBytes(summary.month_down || 0));
+      setText(prefix + 'AllTotal', formatBytes(summary.total_bytes || 0));
+      setText(prefix + 'AllBreakdown', '↑ ' + formatBytes(summary.total_up || 0) + ' · ↓ ' + formatBytes(summary.total_down || 0));
+    }
+
+    function renderNodeTraffic() {
+      renderTrafficSummaryCards('nodeTraffic', nodeTrafficSnapshot);
+      const query = document.getElementById('nodeTrafficSearch').value.trim().toLowerCase();
+      const rawItems = Array.isArray(nodeTrafficSnapshot.items) ? nodeTrafficSnapshot.items : [];
+      const rows = rawItems.filter(item => {
+        if (!query) return true;
+        return String(item.node_id || '').toLowerCase().includes(query) ||
+          String(item.node_name || '').toLowerCase().includes(query);
+      }).sort((a, b) => {
+        const delta = trafficStatNumericFields.includes(nodeTrafficSort)
+          ? (Number(a[nodeTrafficSort]) || 0) - (Number(b[nodeTrafficSort]) || 0)
+          : String(a.node_name || a.node_id || '').localeCompare(String(b.node_name || b.node_id || ''), undefined, { numeric: true });
+        return delta * (nodeTrafficDescending ? -1 : 1) || String(a.node_id || '').localeCompare(String(b.node_id || ''), undefined, { numeric: true });
+      });
+      document.querySelectorAll('[data-node-sort]').forEach(button => {
+        const header = button.closest('th');
+        if (button.dataset.nodeSort === nodeTrafficSort) header.setAttribute('aria-sort', nodeTrafficDescending ? 'descending' : 'ascending');
+        else header.removeAttribute('aria-sort');
+      });
+      document.getElementById('nodeTrafficRows').innerHTML = rows.map(row => {
+        const title = row.node_name ? escapeHTML(row.node_name) + '<span class="traffic-sub-meta mono">#' + escapeHTML(row.node_id) + '</span>' : '<span class="mono">#' + escapeHTML(row.node_id || '-') + '</span>';
+        return '<tr>' +
+          '<td class="entity-cell">' + title + '</td>' +
+          '<td class="mono num">' + formatBytes(row.today_up) + '</td>' +
+          '<td class="mono num">' + formatBytes(row.today_down) + '</td>' +
+          '<td class="mono num sum-cell">' + formatBytes(row.today_total) + '</td>' +
+          '<td class="mono num">' + formatBytes(row.month_up) + '</td>' +
+          '<td class="mono num">' + formatBytes(row.month_down) + '</td>' +
+          '<td class="mono num sum-cell">' + formatBytes(row.month_total) + '</td>' +
+          '<td class="mono num">' + formatBytes(row.total_up) + '</td>' +
+          '<td class="mono num">' + formatBytes(row.total_down) + '</td>' +
+          '<td class="mono num sum-cell">' + formatBytes(row.total_bytes) + '</td>' +
+          '</tr>';
+      }).join('');
+      setText('nodeTrafficMessage', rows.length
+        ? '共 ' + rows.length + ' 个对端节点'
+        : (query ? '没有匹配的节点' : '暂无节点通讯流量'));
+    }
+
+    async function loadNodeTraffic() {
+      if (nodeTrafficLoading) return;
+      nodeTrafficLoading = true;
+      try {
+        const data = await requestJSON('/local/api/virtual_router/node_traffic', { method: 'GET' });
+        nodeTrafficSnapshot = data || { items: [], summary: {} };
+        renderNodeTraffic();
+      } catch (err) {
+        setText('nodeTrafficMessage', '读取节点流量失败：' + err.message);
+      } finally {
+        nodeTrafficLoading = false;
+      }
+    }
+
+    async function resetNodeTraffic() {
+      if (!window.confirm('确认清空所有节点通讯流量统计？')) return;
+      try {
+        const data = await requestJSON('/local/api/virtual_router/node_traffic', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'reset' }),
+        });
+        nodeTrafficSnapshot = data || { items: [], summary: {} };
+        renderNodeTraffic();
+      } catch (err) {
+        setText('nodeTrafficMessage', '清空节点流量失败：' + err.message);
+      }
+    }
+
+    function renderDomainTraffic() {
+      renderTrafficSummaryCards('domainTraffic', domainTrafficSnapshot);
+      const query = document.getElementById('domainTrafficSearch').value.trim().toLowerCase();
+      const rawItems = Array.isArray(domainTrafficSnapshot.items) ? domainTrafficSnapshot.items : [];
+      const rows = rawItems.filter(item => {
+        if (!query) return true;
+        const label = item.other ? '其他域名' : String(item.domain || '');
+        return label.toLowerCase().includes(query) || String(item.fake_ip || '').toLowerCase().includes(query);
+      }).sort((a, b) => {
+        const delta = trafficStatNumericFields.includes(domainTrafficSort)
+          ? (Number(a[domainTrafficSort]) || 0) - (Number(b[domainTrafficSort]) || 0)
+          : String(a.other ? '其他域名' : (a.domain || '')).localeCompare(String(b.other ? '其他域名' : (b.domain || '')), undefined, { numeric: true });
+        return delta * (domainTrafficDescending ? -1 : 1) || String(a.domain || '').localeCompare(String(b.domain || ''));
+      });
+      document.querySelectorAll('[data-domain-sort]').forEach(button => {
+        const header = button.closest('th');
+        if (button.dataset.domainSort === domainTrafficSort) header.setAttribute('aria-sort', domainTrafficDescending ? 'descending' : 'ascending');
+        else header.removeAttribute('aria-sort');
+      });
+      domainTrafficPage = Math.min(domainTrafficPage, Math.max(0, Math.ceil(rows.length / domainTrafficPageSize) - 1));
+      const start = domainTrafficPage * domainTrafficPageSize;
+      const end = Math.min(start + domainTrafficPageSize, rows.length);
+      document.getElementById('domainTrafficRows').innerHTML = rows.slice(start, end).map(row => {
+        const label = row.other ? '其他域名' : (row.domain || '—');
+        const sub = row.fake_ip ? '<span class="traffic-sub-meta mono">' + escapeHTML(row.fake_ip) + '</span>' : '';
+        return '<tr>' +
+          '<td class="entity-cell">' + escapeHTML(label) + sub + '</td>' +
+          '<td class="mono num">' + formatBytes(row.today_up) + '</td>' +
+          '<td class="mono num">' + formatBytes(row.today_down) + '</td>' +
+          '<td class="mono num sum-cell">' + formatBytes(row.today_total) + '</td>' +
+          '<td class="mono num">' + formatBytes(row.month_up) + '</td>' +
+          '<td class="mono num">' + formatBytes(row.month_down) + '</td>' +
+          '<td class="mono num sum-cell">' + formatBytes(row.month_total) + '</td>' +
+          '<td class="mono num">' + formatBytes(row.total_up) + '</td>' +
+          '<td class="mono num">' + formatBytes(row.total_down) + '</td>' +
+          '<td class="mono num sum-cell">' + formatBytes(row.total_bytes) + '</td>' +
+          '</tr>';
+      }).join('');
+      document.getElementById('domainTrafficPrev').disabled = !start;
+      document.getElementById('domainTrafficNext').disabled = end >= rows.length;
+      setText('domainTrafficMessage', rows.length
+        ? '显示 ' + (start + 1) + '–' + end + ' / ' + rows.length + ' 个域名'
+        : (query ? '没有匹配的域名' : '暂无 Fake IP 域名流量'));
+    }
+
+    async function loadDomainTraffic() {
+      if (domainTrafficLoading) return;
+      domainTrafficLoading = true;
+      try {
+        const data = await requestJSON('/local/api/virtual_router/domain_traffic', { method: 'GET' });
+        domainTrafficSnapshot = data || { items: [], summary: {} };
+        renderDomainTraffic();
+      } catch (err) {
+        setText('domainTrafficMessage', '读取域名流量失败：' + err.message);
+      } finally {
+        domainTrafficLoading = false;
+      }
+    }
+
+    async function resetDomainTraffic() {
+      if (!window.confirm('确认清空所有 Fake IP 域名流量统计？')) return;
+      try {
+        const data = await requestJSON('/local/api/virtual_router/domain_traffic', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'reset' }),
+        });
+        domainTrafficSnapshot = data || { items: [], summary: {} };
+        domainTrafficPage = 0;
+        renderDomainTraffic();
+      } catch (err) {
+        setText('domainTrafficMessage', '清空域名流量失败：' + err.message);
+      }
+    }
+
     async function loadDomainObservations() {
       const data = await requestJSON('/local/api/virtual_router/domain_observations', { method: 'GET' });
       dnsRecordSnapshot = data || { items: [], sources: [] };
@@ -2593,13 +2925,15 @@
         if (activeTab === 'buffers') loadBufferStatus().catch(() => {});
         if (activeTab === 'connections' && !connectionAutoRefreshPaused) loadConnections().catch(() => {});
         if (activeTab === 'exitTraffic' && !document.hidden) loadExitTraffic();
+        if (activeTab === 'nodeTraffic' && !document.hidden) loadNodeTraffic();
+        if (activeTab === 'domainTraffic' && !document.hidden) loadDomainTraffic();
         if (activeTab === 'dnsRecords' && !dnsRecordAutoRefreshPaused) loadDomainObservations().catch(() => {});
         if (activeTab === 'packets' && !packetAutoRefreshPaused) loadPackets().catch(() => {});
       }, 3000);
     }
 
     function normalizeTab(tab) {
-      return tab === 'dnsFilter' || tab === 'routeExits' || tab === 'routeStatus' || tab === 'buffers' || tab === 'connections' || tab === 'exitTraffic' || tab === 'dnsRecords' || tab === 'packets' || tab === 'routeTest' ? tab : 'status';
+      return tab === 'dnsFilter' || tab === 'routeExits' || tab === 'routeStatus' || tab === 'buffers' || tab === 'connections' || tab === 'exitTraffic' || tab === 'nodeTraffic' || tab === 'domainTraffic' || tab === 'dnsRecords' || tab === 'packets' || tab === 'routeTest' ? tab : 'status';
     }
 
     function tabFromLocationHash() {
@@ -2624,6 +2958,8 @@
       document.getElementById('buffersTab').classList.toggle('active', activeTab === 'buffers');
       document.getElementById('connectionsTab').classList.toggle('active', activeTab === 'connections');
       document.getElementById('exitTrafficTab').classList.toggle('active', activeTab === 'exitTraffic');
+      document.getElementById('nodeTrafficTab').classList.toggle('active', activeTab === 'nodeTraffic');
+      document.getElementById('domainTrafficTab').classList.toggle('active', activeTab === 'domainTraffic');
       document.getElementById('dnsRecordsTab').classList.toggle('active', activeTab === 'dnsRecords');
       document.getElementById('packetsTab').classList.toggle('active', activeTab === 'packets');
       document.getElementById('routeTestTab').classList.toggle('active', activeTab === 'routeTest');
@@ -2637,6 +2973,8 @@
         loadConnections().catch((err) => setMessage('读取最近连接失败：' + err.message, 'error'));
       }
       if (activeTab === 'exitTraffic') loadExitTraffic();
+      if (activeTab === 'nodeTraffic') loadNodeTraffic();
+      if (activeTab === 'domainTraffic') loadDomainTraffic();
       if (activeTab === 'dnsRecords') {
         loadDomainObservations().catch((err) => setMessage('读取 DNS 查询记录失败：' + err.message, 'error'));
       }
@@ -2668,6 +3006,36 @@
     document.getElementById('exitTrafficNext').addEventListener('click', () => {
       exitTrafficPage++;
       renderExitTraffic();
+    });
+    document.querySelectorAll('[data-node-sort]').forEach(button => button.addEventListener('click', () => {
+      const field = button.dataset.nodeSort;
+      nodeTrafficDescending = nodeTrafficSort === field ? !nodeTrafficDescending : trafficStatNumericFields.includes(field);
+      nodeTrafficSort = field;
+      renderNodeTraffic();
+    }));
+    document.getElementById('nodeTrafficSearch').addEventListener('input', () => renderNodeTraffic());
+    document.getElementById('nodeTrafficRefreshBtn').addEventListener('click', () => loadNodeTraffic());
+    document.getElementById('nodeTrafficResetBtn').addEventListener('click', () => resetNodeTraffic());
+    document.querySelectorAll('[data-domain-sort]').forEach(button => button.addEventListener('click', () => {
+      const field = button.dataset.domainSort;
+      domainTrafficDescending = domainTrafficSort === field ? !domainTrafficDescending : trafficStatNumericFields.includes(field);
+      domainTrafficSort = field;
+      domainTrafficPage = 0;
+      renderDomainTraffic();
+    }));
+    document.getElementById('domainTrafficSearch').addEventListener('input', () => {
+      domainTrafficPage = 0;
+      renderDomainTraffic();
+    });
+    document.getElementById('domainTrafficRefreshBtn').addEventListener('click', () => loadDomainTraffic());
+    document.getElementById('domainTrafficResetBtn').addEventListener('click', () => resetDomainTraffic());
+    document.getElementById('domainTrafficPrev').addEventListener('click', () => {
+      domainTrafficPage--;
+      renderDomainTraffic();
+    });
+    document.getElementById('domainTrafficNext').addEventListener('click', () => {
+      domainTrafficPage++;
+      renderDomainTraffic();
     });
     document.getElementById('saveRouteExitsBtn').addEventListener('click', () => saveRouteExits().catch(err => { document.getElementById('routeExitsMessage').textContent = '保存失败：' + err.message; }));
     document.getElementById('saveDNSFilterBtn').addEventListener('click', () => saveDNSFilter());
