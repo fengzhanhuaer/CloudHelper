@@ -142,19 +142,25 @@ type probeLinuxRouterRuntimeReport struct {
 }
 
 type systemStatus struct {
-	CPUPercent        float64 `json:"cpu_percent"`
-	MemoryTotalBytes  uint64  `json:"memory_total_bytes"`
-	MemoryUsedBytes   uint64  `json:"memory_used_bytes"`
-	MemoryUsedPercent float64 `json:"memory_used_percent"`
-	SwapTotalBytes    uint64  `json:"swap_total_bytes"`
-	SwapUsedBytes     uint64  `json:"swap_used_bytes"`
-	SwapUsedPercent   float64 `json:"swap_used_percent"`
-	DiskTotalBytes    uint64  `json:"disk_total_bytes"`
-	DiskUsedBytes     uint64  `json:"disk_used_bytes"`
-	DiskUsedPercent   float64 `json:"disk_used_percent"`
-	NetworkRXBytes    uint64  `json:"network_rx_bytes"`
-	NetworkTXBytes    uint64  `json:"network_tx_bytes"`
-	NetworkAvailable  bool    `json:"network_traffic_available"`
+	CPUPercent           float64 `json:"cpu_percent"`
+	MemoryTotalBytes     uint64  `json:"memory_total_bytes"`
+	MemoryUsedBytes      uint64  `json:"memory_used_bytes"`
+	MemoryUsedPercent    float64 `json:"memory_used_percent"`
+	SwapTotalBytes       uint64  `json:"swap_total_bytes"`
+	SwapUsedBytes        uint64  `json:"swap_used_bytes"`
+	SwapUsedPercent      float64 `json:"swap_used_percent"`
+	DiskTotalBytes       uint64  `json:"disk_total_bytes"`
+	DiskUsedBytes        uint64  `json:"disk_used_bytes"`
+	DiskUsedPercent      float64 `json:"disk_used_percent"`
+	NetworkRXBytes       uint64  `json:"network_rx_bytes"`
+	NetworkTXBytes       uint64  `json:"network_tx_bytes"`
+	NetworkAvailable     bool    `json:"network_traffic_available"`
+	NetworkRXBytesPerSec uint64  `json:"network_rx_bytes_per_sec"`
+	NetworkTXBytesPerSec uint64  `json:"network_tx_bytes_per_sec"`
+	NetworkRateAvailable bool    `json:"network_rate_available"`
+	TCPConnections       *int    `json:"tcp_connections,omitempty"`
+	UDPConnections       *int    `json:"udp_connections,omitempty"`
+	ProcessCount         *int    `json:"process_count,omitempty"`
 }
 
 type cpuSnapshot struct {
@@ -741,6 +747,7 @@ func resolveProbeEndpoints(explicitWSURL string, explicitControllerURL string) s
 
 func startProbeReporter(wsURL string, identity nodeIdentity) {
 	sampler := &cpuSampler{}
+	defaultNetworkRateSampler.prime()
 	for {
 		if err := runProbeReporterSession(wsURL, identity, sampler); err != nil {
 			log.Printf("probe reporter disconnected: %v", err)
@@ -1612,6 +1619,9 @@ func collectSystemStatus(sampler *cpuSampler) systemStatus {
 	memoryTotal, memoryUsed, swapTotal, swapUsed := readLinuxMemInfo()
 	diskTotal, diskUsed := readDiskUsageRoot()
 	networkRX, networkTX, networkAvailable := readNetworkTrafficCounters()
+	rxRate, txRate, rateAvailable := defaultNetworkRateSampler.sample(networkRX, networkTX, networkAvailable, time.Now())
+	tcpCount, tcpOK, udpCount, udpOK := readConnectionCounts()
+	processCount, processOK := readProcessCount()
 
 	memoryPercent := percentFromUsed(memoryUsed, memoryTotal)
 	swapPercent := percentFromUsed(swapUsed, swapTotal)
@@ -1621,21 +1631,34 @@ func collectSystemStatus(sampler *cpuSampler) systemStatus {
 		cpuPercent = sampler.usagePercent()
 	}
 
-	return systemStatus{
-		CPUPercent:        cpuPercent,
-		MemoryTotalBytes:  memoryTotal,
-		MemoryUsedBytes:   memoryUsed,
-		MemoryUsedPercent: memoryPercent,
-		SwapTotalBytes:    swapTotal,
-		SwapUsedBytes:     swapUsed,
-		SwapUsedPercent:   swapPercent,
-		DiskTotalBytes:    diskTotal,
-		DiskUsedBytes:     diskUsed,
-		DiskUsedPercent:   diskPercent,
-		NetworkRXBytes:    networkRX,
-		NetworkTXBytes:    networkTX,
-		NetworkAvailable:  networkAvailable,
+	status := systemStatus{
+		CPUPercent:           cpuPercent,
+		MemoryTotalBytes:     memoryTotal,
+		MemoryUsedBytes:      memoryUsed,
+		MemoryUsedPercent:    memoryPercent,
+		SwapTotalBytes:       swapTotal,
+		SwapUsedBytes:        swapUsed,
+		SwapUsedPercent:      swapPercent,
+		DiskTotalBytes:       diskTotal,
+		DiskUsedBytes:        diskUsed,
+		DiskUsedPercent:      diskPercent,
+		NetworkRXBytes:       networkRX,
+		NetworkTXBytes:       networkTX,
+		NetworkAvailable:     networkAvailable,
+		NetworkRXBytesPerSec: rxRate,
+		NetworkTXBytesPerSec: txRate,
+		NetworkRateAvailable: rateAvailable,
 	}
+	if tcpOK {
+		status.TCPConnections = intPtr(tcpCount)
+	}
+	if udpOK {
+		status.UDPConnections = intPtr(udpCount)
+	}
+	if processOK {
+		status.ProcessCount = intPtr(processCount)
+	}
+	return status
 }
 
 func (s *cpuSampler) usagePercent() float64 {

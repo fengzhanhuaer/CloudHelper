@@ -34,9 +34,23 @@ func TestDashboardPageHandlerETagAndGzip(t *testing.T) {
 		"drawLossBars",
 		"computeTaskLatencyBaseline",
 		"scale=hour24",
+		"renderProbeTelemetrySection",
+		"network_rate_available",
+		"tcp_connections",
+		"udp_connections",
+		"process_count",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("dashboard HTML missing %q", want)
+		}
+	}
+	for _, forbidden := range []string{
+		"网络互联",
+		"/dashboard/mesh",
+		"mesh-status",
+	} {
+		if strings.Contains(body, forbidden) {
+			t.Fatalf("dashboard HTML should not contain %q", forbidden)
 		}
 	}
 

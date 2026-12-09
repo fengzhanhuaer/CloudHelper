@@ -47,3 +47,35 @@ func TestProbeSystemMetricsDecodePreservesTraffic(t *testing.T) {
 		t.Fatal("invalid unsigned capacity accepted")
 	}
 }
+
+func TestProbeSystemMetricsDecodeConnectionsRateAndProcesses(t *testing.T) {
+	var metrics probeSystemMetrics
+	payload := `{"network_rate_available":true,"network_rx_bytes_per_sec":12345,"network_tx_bytes_per_sec":67890,"tcp_connections":42,"udp_connections":0,"process_count":105}`
+	if err := json.Unmarshal([]byte(payload), &metrics); err != nil {
+		t.Fatal(err)
+	}
+	if !metrics.NetworkRateAvailable || metrics.NetworkRXBytesPerSec != 12345 || metrics.NetworkTXBytesPerSec != 67890 {
+		t.Fatalf("unexpected rate: %+v", metrics)
+	}
+	if metrics.TCPConnections == nil || *metrics.TCPConnections != 42 {
+		t.Fatalf("tcp_connections=%v want 42", metrics.TCPConnections)
+	}
+	if metrics.UDPConnections == nil || *metrics.UDPConnections != 0 {
+		t.Fatalf("udp_connections=%v want 0", metrics.UDPConnections)
+	}
+	if metrics.ProcessCount == nil || *metrics.ProcessCount != 105 {
+		t.Fatalf("process_count=%v want 105", metrics.ProcessCount)
+	}
+
+	// Negative or omitted counts normalize to nil, unavailable rate zeroes bps.
+	var legacy probeSystemMetrics
+	if err := json.Unmarshal([]byte(`{"network_rx_bytes_per_sec":999,"tcp_connections":-1,"process_count":-5}`), &legacy); err != nil {
+		t.Fatal(err)
+	}
+	if legacy.NetworkRateAvailable || legacy.NetworkRXBytesPerSec != 0 || legacy.NetworkTXBytesPerSec != 0 {
+		t.Fatalf("expected zeroed unavailable rate: %+v", legacy)
+	}
+	if legacy.TCPConnections != nil || legacy.UDPConnections != nil || legacy.ProcessCount != nil {
+		t.Fatalf("expected nil counts for omitted/negative values: %+v", legacy)
+	}
+}

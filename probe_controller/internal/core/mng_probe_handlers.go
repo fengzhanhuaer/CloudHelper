@@ -48,12 +48,21 @@ type mngProbeShellShortcutDeleteRequest struct {
 type mngProbeNetworkMonitorTaskUpsertRequest struct {
 	ID        string   `json:"id"`
 	Name      string   `json:"name"`
+	Protocol  string   `json:"protocol"`
+	Target    string   `json:"target"`
 	NodeIDs   []string `json:"node_ids"`
 	Targets   []string `json:"targets"`
 	Count     int      `json:"count"`
 	TimeoutMS int      `json:"timeout_ms"`
 	CycleSec  int      `json:"cycle_sec"`
 	Enabled   bool     `json:"enabled"`
+}
+
+type mngProbeNetworkMonitorTaskToggleNodesRequest struct {
+	TaskID  string   `json:"task_id"`
+	NodeID  string   `json:"node_id"`
+	NodeIDs []string `json:"node_ids"`
+	Enabled bool     `json:"enabled"`
 }
 
 type mngProbeNetworkMonitorTaskEnabledRequest struct {
@@ -515,6 +524,40 @@ func mngProbeNetworkMonitorTaskDeleteHandler(w http.ResponseWriter, r *http.Requ
 
 	dispatchProbeNetworkMonitorTaskUpdates(allNodeIDs)
 	writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true})
+}
+
+func mngProbeNetworkMonitorTaskToggleNodesHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req mngProbeNetworkMonitorTaskToggleNodesRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json body"})
+		return
+	}
+	nodeIDs := append([]string{}, req.NodeIDs...)
+	if strings.TrimSpace(req.NodeID) != "" {
+		nodeIDs = append(nodeIDs, req.NodeID)
+	}
+
+	ProbeStore.mu.Lock()
+	task, affectedNodes, err := toggleProbeNetworkMonitorTaskNodesLocked(req.TaskID, nodeIDs, req.Enabled)
+	ProbeStore.mu.Unlock()
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if err := ProbeStore.Save(); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to persist network monitor task"})
+		return
+	}
+
+	if len(affectedNodes) > 0 {
+		dispatchProbeNetworkMonitorTaskUpdates(affectedNodes)
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"task": task})
 }
 
 func mngProbeMeshConfigHandler(w http.ResponseWriter, r *http.Request) {

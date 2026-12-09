@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "platform.h"
 #include <arpa/inet.h>
+#include <dirent.h>
 #include <errno.h>
 #include <ifaddrs.h>
 #include <net/if.h>
@@ -10,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/sysinfo.h>
+#include <time.h>
 
 int vr_public_ip(const char *text,int family,char *out,size_t cap)
 {
@@ -86,10 +88,127 @@ int vr_cpu_sample(const char *stat_path,vr_cpu_sampler *s,double *percent)
     return 0;
 }
 
+typedef struct {
+    uint64_t prev_rx, prev_tx;
+    int64_t prev_ms;
+    int has_prev;
+    uint64_t last_rx_bps, last_tx_bps;
+    int has_rate;
+} vr_net_rate_sampler;
+
+static int64_t vr_monotonic_ms(void)
+{
+    struct timespec ts;
+    if(clock_gettime(CLOCK_MONOTONIC,&ts)!=0)return 0;
+    return (int64_t)ts.tv_sec*1000LL+(int64_t)(ts.tv_nsec/1000000L);
+}
+
+static int vr_net_rate_sample(vr_net_rate_sampler *s,uint64_t rx,uint64_t tx,int available,int64_t now_ms,uint64_t *rx_bps,uint64_t *tx_bps)
+{
+    if(!s||!available||now_ms<=0) {
+        if(s){s->has_prev=0;s->has_rate=0;}
+        return 0;
+    }
+    if(!s->has_prev) {
+        s->prev_rx=rx;s->prev_tx=tx;s->prev_ms=now_ms;s->has_prev=1;
+        return 0;
+    }
+    int64_t dt_ms=now_ms-s->prev_ms;
+    if(dt_ms<250) {
+        if(s->has_rate){*rx_bps=s->last_rx_bps;*tx_bps=s->last_tx_bps;return 1;}
+        return 0;
+    }
+    if(rx<s->prev_rx||tx<s->prev_tx) {
+        s->prev_rx=rx;s->prev_tx=tx;s->prev_ms=now_ms;s->has_rate=0;
+        return 0;
+    }
+    double sec=(double)dt_ms/1000.0;
+    uint64_t r=(uint64_t)((double)(rx-s->prev_rx)/sec+0.5);
+    uint64_t t=(uint64_t)((double)(tx-s->prev_tx)/sec+0.5);
+    s->prev_rx=rx;s->prev_tx=tx;s->prev_ms=now_ms;
+    s->last_rx_bps=r;s->last_tx_bps=t;s->has_rate=1;
+    *rx_bps=r;*tx_bps=t;
+    return 1;
+}
+
+static void vr_parse_sockstat_file(const char *path,int *tcp,int *tcp_ok,int *udp,int *udp_ok)
+{
+    FILE *f=fopen(path,"r");if(!f)return;
+    char line[512];
+    while(fgets(line,sizeof(line),f)) {
+        char *colon=strchr(line,':');if(!colon)continue;
+        *colon=0;
+        const char *proto=line;while(*proto==' '||*proto=='\t')proto++;
+        int is_tcp=!strcmp(proto,"TCP")||!strcmp(proto,"TCP6");
+        int is_udp=!strcmp(proto,"UDP")||!strcmp(proto,"UDP6");
+        if(!is_tcp&&!is_udp)continue;
+        const char *p=strstr(colon+1,"inuse");
+        if(!p)continue;
+        p+=5;
+        while(*p==' '||*p=='\t')p++;
+        char *end=NULL;errno=0;long v=strtol(p,&end,10);
+        if(errno||end==p||v<0)continue;
+        if(is_tcp){*tcp+=(int)v;*tcp_ok=1;}
+        else {*udp+=(int)v;*udp_ok=1;}
+    }
+    fclose(f);
+}
+
+static int vr_count_proc_net_lines(const char *path,int *out)
+{
+    FILE *f=fopen(path,"r");if(!f)return 0;
+    char line[512];int header=0,count=0;
+    while(fgets(line,sizeof(line),f)) {
+        const char *p=line;while(*p==' '||*p=='\t')p++;
+        if(!*p||*p=='\r'||*p=='\n')continue;
+        if(!header){header=1;continue;}
+        count++;
+    }
+    fclose(f);
+    if(!header)return 0;
+    *out=count;return 1;
+}
+
+static void vr_read_connections(int *tcp,int *tcp_ok,int *udp,int *udp_ok)
+{
+    *tcp=0;*tcp_ok=0;*udp=0;*udp_ok=0;
+    vr_parse_sockstat_file("/proc/net/sockstat",tcp,tcp_ok,udp,udp_ok);
+    vr_parse_sockstat_file("/proc/net/sockstat6",tcp,tcp_ok,udp,udp_ok);
+    if(!*tcp_ok) {
+        int n=0;
+        if(vr_count_proc_net_lines("/proc/net/tcp",&n)){*tcp+=n;*tcp_ok=1;}
+        if(vr_count_proc_net_lines("/proc/net/tcp6",&n)){*tcp+=n;*tcp_ok=1;}
+    }
+    if(!*udp_ok) {
+        int n=0;
+        if(vr_count_proc_net_lines("/proc/net/udp",&n)){*udp+=n;*udp_ok=1;}
+        if(vr_count_proc_net_lines("/proc/net/udp6",&n)){*udp+=n;*udp_ok=1;}
+    }
+}
+
+static int vr_read_process_count(const struct sysinfo *info,int info_ok,int *out)
+{
+    DIR *dir=opendir("/proc");
+    if(dir) {
+        int count=0;struct dirent *ent;
+        while((ent=readdir(dir))!=NULL) {
+            const char *p=ent->d_name;if(!*p)continue;
+            int all_digits=1;
+            for(;*p;p++)if(*p<'0'||*p>'9'){all_digits=0;break;}
+            if(all_digits)count++;
+        }
+        closedir(dir);
+        if(count>0){*out=count;return 1;}
+    }
+    if(info_ok&&info->procs>0){*out=(int)info->procs;return 1;}
+    return 0;
+}
+
 json_object *vr_probe_report(const vr_config *c,const vr_addresses *a,const char *net_root)
 {
     static pthread_mutex_t cpu_mu=PTHREAD_MUTEX_INITIALIZER;
     static vr_cpu_sampler cpu_state={0};
+    static vr_net_rate_sampler net_rate_state={0};
     json_object *o=json_object_new_object(),*ips=json_object_new_array(),*system=json_object_new_object();
     json_object_object_add(o,"type",json_object_new_string("report"));json_object_object_add(o,"node_id",json_object_new_string(c->node_id));
     json_object_object_add(o,"platform",json_object_new_string("desktop"));json_object_object_add(o,"os",json_object_new_string("linux"));
@@ -104,12 +223,24 @@ json_object *vr_probe_report(const vr_config *c,const vr_addresses *a,const char
     json_object_object_add(system,"network_traffic_available",json_object_new_boolean(available));
     if(available){json_object_object_add(system,"network_rx_bytes",json_object_new_int64((int64_t)rx));json_object_object_add(system,"network_tx_bytes",json_object_new_int64((int64_t)tx));}
     double cpu_pct=0.0;
-    pthread_mutex_lock(&cpu_mu);int cpu_rc=vr_cpu_sample("/proc/stat",&cpu_state,&cpu_pct);pthread_mutex_unlock(&cpu_mu);
+    uint64_t rx_bps=0,tx_bps=0;int rate_ok=0;
+    pthread_mutex_lock(&cpu_mu);
+    int cpu_rc=vr_cpu_sample("/proc/stat",&cpu_state,&cpu_pct);
+    rate_ok=vr_net_rate_sample(&net_rate_state,rx,tx,available,vr_monotonic_ms(),&rx_bps,&tx_bps);
+    pthread_mutex_unlock(&cpu_mu);
+    json_object_object_add(system,"network_rate_available",json_object_new_boolean(rate_ok));
+    if(rate_ok){json_object_object_add(system,"network_rx_bytes_per_sec",json_object_new_int64((int64_t)rx_bps));json_object_object_add(system,"network_tx_bytes_per_sec",json_object_new_int64((int64_t)tx_bps));}
     if(!cpu_rc)json_object_object_add(system,"cpu_percent",json_object_new_double(cpu_pct));
-    struct sysinfo info;if(!sysinfo(&info)) {
+    struct sysinfo info;int info_ok=!sysinfo(&info);
+    if(info_ok) {
         json_object_object_add(o,"machine_uptime_seconds",json_object_new_int64(info.uptime));
         json_object_object_add(system,"memory_total_bytes",json_object_new_int64((int64_t)info.totalram*info.mem_unit));
         json_object_object_add(system,"memory_used_bytes",json_object_new_int64((int64_t)(info.totalram-info.freeram-info.bufferram)*info.mem_unit));
     }
+    int tcp_cnt=0,tcp_ok=0,udp_cnt=0,udp_ok=0,proc_cnt=0;
+    vr_read_connections(&tcp_cnt,&tcp_ok,&udp_cnt,&udp_ok);
+    if(tcp_ok)json_object_object_add(system,"tcp_connections",json_object_new_int(tcp_cnt));
+    if(udp_ok)json_object_object_add(system,"udp_connections",json_object_new_int(udp_cnt));
+    if(vr_read_process_count(&info,info_ok,&proc_cnt))json_object_object_add(system,"process_count",json_object_new_int(proc_cnt));
     json_object_object_add(o,"system",system);json_object_object_add(o,"gateway_proxy",vr_gateway_json(&c->gateway));return o;
 }

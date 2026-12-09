@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -27,6 +28,11 @@ const (
 	probeNetworkMonitorRetentionJobKey  = "probe.network_monitor.retention.daily"
 	probeNetworkMonitorRetentionHour    = 3
 	probeNetworkMonitorRetentionTimeout = 5 * time.Minute
+
+	probeNetworkMonitorProtocolICMP = "icmp"
+	probeNetworkMonitorProtocolTCP  = "tcp"
+	probeNetworkMonitorProtocolUDP  = "udp"
+	probeNetworkMonitorProtocolHTTP = "http"
 )
 
 var probeNetworkMonitorResultStore = struct {
@@ -39,6 +45,7 @@ var probeNetworkMonitorResultStore = struct {
 type probeNetworkMonitorTaskRecord struct {
 	ID        string   `json:"id"`
 	Name      string   `json:"name,omitempty"`
+	Protocol  string   `json:"protocol,omitempty"`
 	NodeIDs   []string `json:"node_ids"`
 	Targets   []string `json:"targets"`
 	Count     int      `json:"count"`
@@ -86,16 +93,17 @@ type probeNetworkMonitorHistoryBucket struct {
 }
 
 func upsertProbeNetworkMonitorTaskLocked(req mngProbeNetworkMonitorTaskUpsertRequest) (probeNetworkMonitorTaskRecord, error) {
-	targets, err := normalizeProbeNetworkMonitorTargets(req.Targets)
+	protocol, protoErr := parseProbeNetworkMonitorProtocol(req.Protocol)
+	if protoErr != nil {
+		return probeNetworkMonitorTaskRecord{}, protoErr
+	}
+	rawTargets := req.Targets
+	if len(rawTargets) == 0 && strings.TrimSpace(req.Target) != "" {
+		rawTargets = []string{req.Target}
+	}
+	targets, err := normalizeProbeNetworkMonitorTargetsForProtocol(protocol, rawTargets)
 	if err != nil {
 		return probeNetworkMonitorTaskRecord{}, err
-	}
-	nodeIDs := normalizeMngProbeNetworkMonitorNodeIDs(req.NodeIDs)
-	if len(nodeIDs) == 0 {
-		return probeNetworkMonitorTaskRecord{}, fmt.Errorf("at least one probe node is required")
-	}
-	if len(nodeIDs) > 50 {
-		return probeNetworkMonitorTaskRecord{}, fmt.Errorf("probe node count must be <= 50")
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	taskID := strings.TrimSpace(req.ID)
@@ -104,9 +112,29 @@ func upsertProbeNetworkMonitorTaskLocked(req mngProbeNetworkMonitorTaskUpsertReq
 	}
 	taskName := normalizeProbeNetworkMonitorTaskName(req.Name)
 
+	items := normalizeProbeNetworkMonitorTasks(ProbeStore.data.NetworkMonitorTasks)
+	existingIdx := -1
+	for i := range items {
+		if strings.TrimSpace(items[i].ID) == taskID {
+			existingIdx = i
+			break
+		}
+	}
+
+	var nodeIDs []string
+	if req.NodeIDs == nil && existingIdx >= 0 {
+		nodeIDs = normalizeMngProbeNetworkMonitorNodeIDs(items[existingIdx].NodeIDs)
+	} else {
+		nodeIDs = normalizeMngProbeNetworkMonitorNodeIDs(req.NodeIDs)
+	}
+	if len(nodeIDs) > 200 {
+		return probeNetworkMonitorTaskRecord{}, fmt.Errorf("probe node count must be <= 200")
+	}
+
 	task := probeNetworkMonitorTaskRecord{
 		ID:        taskID,
 		Name:      taskName,
+		Protocol:  protocol,
 		NodeIDs:   nodeIDs,
 		Targets:   targets,
 		Count:     normalizeProbeNetworkMonitorCount(req.Count),
@@ -117,18 +145,10 @@ func upsertProbeNetworkMonitorTaskLocked(req mngProbeNetworkMonitorTaskUpsertReq
 		UpdatedAt: now,
 	}
 
-	items := normalizeProbeNetworkMonitorTasks(ProbeStore.data.NetworkMonitorTasks)
-	replaced := false
-	for i := range items {
-		if strings.TrimSpace(items[i].ID) != taskID {
-			continue
-		}
-		task.CreatedAt = firstNonEmptyNetworkMonitor(strings.TrimSpace(items[i].CreatedAt), now)
-		items[i] = task
-		replaced = true
-		break
-	}
-	if !replaced {
+	if existingIdx >= 0 {
+		task.CreatedAt = firstNonEmptyNetworkMonitor(strings.TrimSpace(items[existingIdx].CreatedAt), now)
+		items[existingIdx] = task
+	} else {
 		if len(items) >= maxProbeNetworkMonitorTasks {
 			return probeNetworkMonitorTaskRecord{}, fmt.Errorf("network monitor task count exceeded limit (%d)", maxProbeNetworkMonitorTasks)
 		}
@@ -136,6 +156,65 @@ func upsertProbeNetworkMonitorTaskLocked(req mngProbeNetworkMonitorTaskUpsertReq
 	}
 	ProbeStore.data.NetworkMonitorTasks = normalizeProbeNetworkMonitorTasks(items)
 	return task, nil
+}
+
+func toggleProbeNetworkMonitorTaskNodesLocked(taskID string, rawNodeIDs []string, enabled bool) (probeNetworkMonitorTaskRecord, []string, error) {
+	cleanID := strings.TrimSpace(taskID)
+	if cleanID == "" {
+		return probeNetworkMonitorTaskRecord{}, nil, fmt.Errorf("task id is required")
+	}
+	targetNodes := normalizeMngProbeNetworkMonitorNodeIDs(rawNodeIDs)
+	if len(targetNodes) == 0 {
+		return probeNetworkMonitorTaskRecord{}, nil, fmt.Errorf("at least one probe node is required")
+	}
+	items := normalizeProbeNetworkMonitorTasks(ProbeStore.data.NetworkMonitorTasks)
+	idx := -1
+	for i := range items {
+		if strings.TrimSpace(items[i].ID) == cleanID {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return probeNetworkMonitorTaskRecord{}, nil, fmt.Errorf("network monitor task not found")
+	}
+	currentSet := make(map[string]bool, len(items[idx].NodeIDs))
+	for _, id := range items[idx].NodeIDs {
+		currentSet[normalizeProbeNodeID(id)] = true
+	}
+	affected := make([]string, 0, len(targetNodes))
+	for _, id := range targetNodes {
+		if enabled {
+			if !currentSet[id] {
+				currentSet[id] = true
+				affected = append(affected, id)
+			}
+		} else {
+			if currentSet[id] {
+				delete(currentSet, id)
+				affected = append(affected, id)
+			}
+		}
+	}
+	nextNodeIDs := make([]string, 0, len(currentSet))
+	for id := range currentSet {
+		nextNodeIDs = append(nextNodeIDs, id)
+	}
+	nextNodeIDs = normalizeMngProbeNetworkMonitorNodeIDs(nextNodeIDs)
+	if len(nextNodeIDs) > 200 {
+		return probeNetworkMonitorTaskRecord{}, nil, fmt.Errorf("probe node count must be <= 200")
+	}
+	items[idx].NodeIDs = nextNodeIDs
+	if enabled {
+		if !items[idx].Enabled {
+			// Enabling a previously disabled task affects all its assigned nodes.
+			affected = nextNodeIDs
+		}
+		items[idx].Enabled = true
+	}
+	items[idx].UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	ProbeStore.data.NetworkMonitorTasks = normalizeProbeNetworkMonitorTasks(items)
+	return items[idx], affected, nil
 }
 
 func setProbeNetworkMonitorTaskEnabledLocked(taskID string, enabled bool) (probeNetworkMonitorTaskRecord, error) {
@@ -1049,16 +1128,15 @@ func normalizeProbeNetworkMonitorTasks(raw []probeNetworkMonitorTaskRecord) []pr
 		if id == "" || seen[id] {
 			continue
 		}
-		targets, err := normalizeProbeNetworkMonitorTargets(item.Targets)
+		proto := normalizeProbeNetworkMonitorProtocol(item.Protocol)
+		targets, err := normalizeProbeNetworkMonitorTargetsForProtocol(proto, item.Targets)
 		if err != nil {
 			continue
 		}
 		nodeIDs := normalizeMngProbeNetworkMonitorNodeIDs(item.NodeIDs)
-		if len(nodeIDs) == 0 {
-			continue
-		}
 		item.ID = id
 		item.Name = normalizeProbeNetworkMonitorTaskName(item.Name)
+		item.Protocol = proto
 		item.NodeIDs = nodeIDs
 		item.Targets = targets
 		item.Count = normalizeProbeNetworkMonitorCount(item.Count)
@@ -1197,7 +1275,56 @@ func nodeNameByNodeIDLocked(nodeID string) (int, string) {
 	return 0, ""
 }
 
+func parseProbeNetworkMonitorProtocol(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "icmp", "ping", "icmpping", "icmp_ping":
+		return probeNetworkMonitorProtocolICMP, nil
+	case "tcp", "tcpping", "tcp_ping":
+		return probeNetworkMonitorProtocolTCP, nil
+	case "udp", "udpping", "udp_ping":
+		return probeNetworkMonitorProtocolUDP, nil
+	case "http", "https", "httpping", "http_ping":
+		return probeNetworkMonitorProtocolHTTP, nil
+	default:
+		return "", fmt.Errorf("invalid protocol: %s (expected icmp, tcp, udp, or http)", raw)
+	}
+}
+
+func normalizeProbeNetworkMonitorProtocol(raw string) string {
+	proto, err := parseProbeNetworkMonitorProtocol(raw)
+	if err != nil {
+		return probeNetworkMonitorProtocolICMP
+	}
+	return proto
+}
+
+func isValidProbeNetworkMonitorHost(host string) bool {
+	h := strings.TrimSpace(host)
+	if h == "" || len(h) > 253 {
+		return false
+	}
+	if net.ParseIP(h) != nil {
+		return true
+	}
+	if strings.HasPrefix(h, ".") || strings.HasSuffix(h, ".") || strings.HasPrefix(h, "-") || strings.HasSuffix(h, "-") {
+		return false
+	}
+	for i := 0; i < len(h); i++ {
+		c := h[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
 func normalizeProbeNetworkMonitorTargets(raw []string) ([]string, error) {
+	return normalizeProbeNetworkMonitorTargetsForProtocol(probeNetworkMonitorProtocolICMP, raw)
+}
+
+func normalizeProbeNetworkMonitorTargetsForProtocol(protocol string, raw []string) ([]string, error) {
+	proto := normalizeProbeNetworkMonitorProtocol(protocol)
 	seen := make(map[string]bool)
 	out := make([]string, 0, len(raw))
 	for _, item := range raw {
@@ -1205,11 +1332,52 @@ func normalizeProbeNetworkMonitorTargets(raw []string) ([]string, error) {
 		if target == "" {
 			continue
 		}
-		ip := net.ParseIP(target)
-		if ip == nil {
-			return nil, fmt.Errorf("invalid target ip: %s", target)
+		var normalized string
+		switch proto {
+		case probeNetworkMonitorProtocolTCP, probeNetworkMonitorProtocolUDP:
+			cleaned := strings.TrimPrefix(strings.TrimPrefix(target, proto+"://"), strings.ToUpper(proto)+"://")
+			host, portStr, err := net.SplitHostPort(cleaned)
+			if err != nil {
+				return nil, fmt.Errorf("invalid %s target (host:port required): %s", proto, target)
+			}
+			port, err := strconv.Atoi(portStr)
+			if err != nil || port < 1 || port > 65535 {
+				return nil, fmt.Errorf("invalid %s target port: %s", proto, target)
+			}
+			if !isValidProbeNetworkMonitorHost(host) {
+				return nil, fmt.Errorf("invalid %s target host: %s", proto, target)
+			}
+			if ip := net.ParseIP(host); ip != nil {
+				host = ip.String()
+			} else {
+				host = strings.ToLower(host)
+			}
+			normalized = net.JoinHostPort(host, strconv.Itoa(port))
+		case probeNetworkMonitorProtocolHTTP:
+			rawURL := target
+			if !strings.Contains(rawURL, "://") {
+				rawURL = "https://" + rawURL
+			}
+			u, err := url.Parse(rawURL)
+			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || !isValidProbeNetworkMonitorHost(u.Hostname()) {
+				return nil, fmt.Errorf("invalid http target url: %s", target)
+			}
+			if p := u.Port(); p != "" {
+				port, perr := strconv.Atoi(p)
+				if perr != nil || port < 1 || port > 65535 {
+					return nil, fmt.Errorf("invalid http target port: %s", target)
+				}
+			}
+			normalized = u.String()
+		default:
+			if ip := net.ParseIP(target); ip != nil {
+				normalized = ip.String()
+			} else if isValidProbeNetworkMonitorHost(target) {
+				normalized = strings.ToLower(target)
+			} else {
+				return nil, fmt.Errorf("invalid icmp target: %s", target)
+			}
 		}
-		normalized := ip.String()
 		if seen[normalized] {
 			continue
 		}
@@ -1217,10 +1385,10 @@ func normalizeProbeNetworkMonitorTargets(raw []string) ([]string, error) {
 		out = append(out, normalized)
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("at least one target ip is required")
+		return nil, fmt.Errorf("at least one target is required")
 	}
 	if len(out) > 20 {
-		return nil, fmt.Errorf("target ip count must be <= 20")
+		return nil, fmt.Errorf("target count must be <= 20")
 	}
 	return out, nil
 }

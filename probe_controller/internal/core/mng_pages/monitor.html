@@ -1,0 +1,1295 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>探针监控 - CloudHelper</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg-base: #0d1117;
+      --bg-panel: #161b22;
+      --bg-subtle: #0b1017;
+      --border: #30363d;
+      --border-soft: #21262d;
+      --text: #e6edf3;
+      --text-sec: #8b949e;
+      --text-muted: #6e7681;
+      --accent: #58a6ff;
+      --ok: #34d399;
+      --warn: #facc15;
+      --high: #fb923c;
+      --bad: #f87171;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", Roboto, sans-serif; background: var(--bg-base); color: var(--text); }
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .wrap { width: calc(100vw - 32px); max-width: 1580px; margin: 18px auto 32px; padding: 14px; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+    h1 { margin: 0; font-size: 21px; color: #fff; }
+    .sub { margin: 4px 0 0; color: var(--text-sec); font-size: 12.5px; }
+    .btn { padding: 6px 11px; border-radius: 8px; border: 1px solid var(--border); background: #21262d; color: var(--text); cursor: pointer; font-size: 12.5px; text-decoration: none; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+    .btn:hover { border-color: var(--accent); background: #292f38; }
+    .btn.primary { border-color: #1f6feb; background: #1f6feb; color: #fff; }
+    .btn.active { border-color: var(--accent); background: rgba(31, 111, 235, .18); color: #79c0ff; }
+    .status-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-panel); padding: 8px 12px; margin-bottom: 12px; font-size: 12.5px; color: var(--text-sec); }
+    .status-bar.ok { color: #7ee787; }
+    .status-bar.err { color: #ff7b72; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+    .kpi-card { border: 1px solid var(--border); border-radius: 10px; background: var(--bg-panel); padding: 10px 13px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+    .kpi-head { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--text-sec); }
+    .kpi-val { font-size: 19px; font-weight: 700; color: #fff; line-height: 1.2; }
+    .kpi-sub { font-size: 11.5px; color: var(--text-sec); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .kpi-bar { height: 4px; border-radius: 999px; background: rgba(148, 163, 184, .16); overflow: hidden; margin-top: 2px; }
+    .kpi-bar-fill { height: 100%; width: 0%; border-radius: 999px; background: linear-gradient(90deg, var(--ok), #38bdf8); transition: width .3s ease; }
+
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+    .tab { padding: 7px 13px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-panel); color: var(--text-sec); cursor: pointer; font-size: 13px; font-weight: 500; display: inline-flex; align-items: center; gap: 7px; }
+    .tab:hover { color: var(--text); border-color: #484f58; }
+    .tab.active { border-color: var(--accent); background: rgba(31, 111, 235, .16); color: #fff; }
+    .tab-badge { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: rgba(148, 163, 184, .14); color: var(--text-sec); }
+    .tab.active .tab-badge { background: rgba(88, 166, 255, .28); color: #dbeafe; }
+
+    .panel { border: 1px solid var(--border); border-radius: 12px; background: var(--bg-panel); padding: 12px; }
+    .section { display: none; }
+    .section.active { display: block; }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+    .toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+    input, select { padding: 6px 9px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg-base); color: var(--text); font-size: 12.5px; }
+    .segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; background: var(--bg-base); }
+    .seg-btn { border: none; border-right: 1px solid var(--border); background: transparent; color: var(--text-sec); padding: 5px 10px; font-size: 12px; cursor: pointer; white-space: nowrap; }
+    .seg-btn:last-child { border-right: none; }
+    .seg-btn:hover { color: var(--text); }
+    .seg-btn.active { background: rgba(31, 111, 235, .2); color: #fff; }
+
+    .table-wrap { width: 100%; overflow: auto; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-subtle); max-height: 72vh; }
+    table.data-table { width: 100%; border-collapse: collapse; font-size: 12px; min-width: 920px; }
+    table.data-table th { position: sticky; top: 0; z-index: 3; text-align: left; padding: 8px 10px; background: #161b22; color: var(--text-sec); border-bottom: 1px solid var(--border); white-space: nowrap; font-weight: 600; }
+    table.data-table td { padding: 8px 10px; border-bottom: 1px solid var(--border-soft); vertical-align: middle; }
+    table.data-table tr:last-child td { border-bottom: none; }
+    table.data-table tr:hover td { background: rgba(88, 166, 255, .05); }
+    table.data-table tr.offline td { opacity: .7; }
+
+    .node-cell { display: flex; flex-direction: column; gap: 3px; min-width: 150px; }
+    .node-title-row { display: flex; align-items: center; gap: 6px; font-weight: 600; color: #fff; white-space: nowrap; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; background: var(--bad); }
+    .dot.online { background: var(--ok); box-shadow: 0 0 6px rgba(52, 211, 153, .65); }
+    .no-tag { font-size: 10.5px; padding: 0 5px; border-radius: 4px; background: rgba(148, 163, 184, .14); color: var(--text-sec); }
+    .meta-line { display: flex; flex-wrap: wrap; gap: 4px; font-size: 10.5px; color: var(--text-sec); }
+    .chip { display: inline-flex; align-items: center; gap: 3px; padding: 1px 5px; border-radius: 4px; border: 1px solid rgba(148, 163, 184, .18); background: rgba(148, 163, 184, .08); color: var(--text-sec); font-size: 10px; }
+    .chip.v4 { color: #a7f3d0; border-color: rgba(52, 211, 153, .32); background: rgba(16, 185, 129, .1); }
+    .chip.v6 { color: #bfdbfe; border-color: rgba(96, 165, 250, .32); background: rgba(59, 130, 246, .12); }
+
+    .res-cell { min-width: 122px; }
+    .res-top { display: flex; justify-content: space-between; gap: 6px; font-size: 11.5px; margin-bottom: 3px; }
+    .res-pct { font-weight: 700; color: #fff; }
+    .res-abs { font-size: 10.5px; color: var(--text-sec); white-space: nowrap; }
+    .bar-track { height: 5px; border-radius: 999px; background: rgba(148, 163, 184, .16); overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width .25s ease; }
+
+    .rate-rx { color: #7dd3fc; font-weight: 600; }
+    .rate-tx { color: #a7f3d0; font-weight: 600; }
+    .num-strong { font-size: 13px; font-weight: 700; color: #fff; }
+    .ip-list { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--text-sec); max-width: 240px; }
+    .ip-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* Shared Matrix Table (24h Network Probe Results & Mesh Matrix) */
+    .matrix-scroll { width: 100%; max-height: 72vh; overflow: auto; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-subtle); }
+    .matrix-table { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; }
+    .matrix-table th, .matrix-table td { border-right: 1px solid var(--border-soft); border-bottom: 1px solid var(--border-soft); padding: 7px 8px; vertical-align: middle; font-size: 11.5px; }
+    .matrix-table thead th { position: sticky; top: 0; z-index: 5; background: #141c27; text-align: center; min-width: 184px; border-bottom: 1px solid var(--border); }
+    .matrix-table thead th.corner { left: 0; z-index: 7; text-align: left; min-width: 170px; border-right: 1px solid var(--border); color: var(--text-sec); font-weight: 600; }
+    .matrix-table tbody th.row-hdr { position: sticky; left: 0; z-index: 4; background: #141c27; text-align: left; min-width: 170px; border-right: 1px solid var(--border); }
+    .matrix-table thead th.is-hover-axis, .matrix-table tbody th.is-hover-axis { background: #1b283c; }
+    .matrix-td { min-width: 184px; background: rgba(11, 18, 30, .65); transition: background .1s ease; }
+    .matrix-td.is-hover-cross { background: rgba(88, 166, 255, .09); }
+    .matrix-td.self { background: repeating-linear-gradient(-45deg, rgba(148, 163, 184, .06), rgba(148, 163, 184, .06) 5px, transparent 5px, transparent 10px); text-align: center; color: var(--text-muted); }
+    .matrix-td.empty { text-align: center; color: rgba(148, 163, 184, .3); font-size: 13px; }
+
+    .proto-badge { display: inline-flex; align-items: center; padding: 1px 5px; border-radius: 4px; font-size: 9.5px; font-weight: 700; font-family: var(--mono); border: 1px solid transparent; text-transform: uppercase; }
+    .proto-badge.icmp { color: #7ee787; background: rgba(46, 160, 67, .14); border-color: rgba(46, 160, 67, .45); }
+    .proto-badge.tcp { color: #79c0ff; background: rgba(56, 139, 253, .14); border-color: rgba(56, 139, 253, .45); }
+    .proto-badge.udp { color: #f2cc60; background: rgba(210, 153, 34, .14); border-color: rgba(210, 153, 34, .45); }
+    .proto-badge.http { color: #d2a8ff; background: rgba(163, 113, 247, .16); border-color: rgba(163, 113, 247, .45); }
+    .target-hdr-title { display: flex; align-items: center; justify-content: center; gap: 5px; font-weight: 650; color: #fff; font-size: 12px; }
+    .target-hdr-addr { margin-top: 2px; font-size: 10.5px; color: var(--text-sec); max-width: 185px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: auto; margin-right: auto; }
+    .target-hdr-meta { margin-top: 1px; font-size: 10px; color: var(--text-muted); }
+
+    .probe-24h-block { display: flex; flex-direction: column; gap: 4px; }
+    .probe-24h-block.stale { opacity: .66; }
+    .probe-24h-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; }
+    .probe-24h-rt { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+    .probe-24h-lat { font-weight: 700; color: var(--val-color, #e6edf3); }
+    .loss-badge { font-size: 10px; padding: 0 5px; border-radius: 4px; border: 1px solid transparent; white-space: nowrap; }
+    .loss-badge.ok { color: #86efac; background: rgba(52, 211, 153, .1); border-color: rgba(52, 211, 153, .25); }
+    .loss-badge.warn { color: #fde047; background: rgba(250, 204, 21, .12); border-color: rgba(250, 204, 21, .3); }
+    .loss-badge.bad { color: #fca5a5; background: rgba(248, 113, 113, .14); border-color: rgba(248, 113, 113, .35); }
+    .loss-badge.muted { color: var(--text-muted); background: rgba(148, 163, 184, .1); }
+    .fresh-mini { font-size: 10px; color: var(--text-muted); white-space: nowrap; }
+    .hour24-strip { display: grid; gap: 1.5px; width: 100%; height: 13px; align-items: stretch; }
+    .hour24-strip.slots-24 { grid-template-columns: repeat(24, minmax(0, 1fr)); }
+    .hour24-strip.slots-30 { grid-template-columns: repeat(30, minmax(0, 1fr)); }
+    .hour24-cell { border-radius: 2px; background: rgba(148, 163, 184, .14); cursor: default; transition: transform .1s ease, filter .1s ease; }
+    .hour24-cell:hover { transform: scaleY(1.22); filter: brightness(1.18); }
+
+    .mesh-cell-stack { display: flex; flex-direction: column; gap: 6px; }
+    .mesh-fam-tag { display: inline-flex; align-items: center; padding: 0 5px; border-radius: 4px; font-size: 9.5px; font-weight: 700; border: 1px solid transparent; }
+    .mesh-fam-tag.v4 { color: #6ee7b7; background: rgba(52, 211, 153, .12); border-color: rgba(52, 211, 153, .35); }
+    .mesh-fam-tag.v6 { color: #93c5fd; background: rgba(96, 165, 250, .14); border-color: rgba(96, 165, 250, .35); }
+
+    .legend-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-bottom: 8px; font-size: 11px; color: var(--text-sec); }
+    .legend-items { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .legend-item { display: inline-flex; align-items: center; gap: 4px; }
+    .legend-dot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+    .empty-state { padding: 30px 16px; text-align: center; color: var(--text-sec); font-size: 13px; border: 1px dashed var(--border); border-radius: 9px; background: var(--bg-subtle); }
+
+    .hour-tooltip { position: fixed; top: 0; left: 0; z-index: 80; pointer-events: none; opacity: 0; max-width: 290px; padding: 8px 10px; border-radius: 8px; background: rgba(9, 14, 24, .96); border: 1px solid rgba(148, 163, 184, .32); box-shadow: 0 10px 28px rgba(0, 0, 0, .55); font-size: 11.5px; line-height: 1.45; color: var(--text); transition: opacity .08s ease; }
+    .hour-tooltip.visible { opacity: 1; }
+
+    @media (max-width: 1024px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 640px) {
+      .wrap { width: 100%; margin: 0; padding: 10px; }
+      .kpi-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div>
+        <h1>/mng/monitor 内部探针监控</h1>
+        <p class="sub">按类型分栏展示探针系统资源（CPU/RAM/硬盘/进程）、网络连接（速率/连接/本日与本月流量）、24 小时网络探测表格与节点网络互联矩阵。</p>
+      </div>
+      <!-- mng-quick-nav -->
+      <div>
+        <button id="btn-auto-refresh" class="btn" type="button">暂停刷新</button>
+        <button id="btn-refresh-now" class="btn primary" type="button">立即刷新</button>
+        <button id="btn-back" class="btn" type="button">返回磁贴面板</button>
+        <button id="btn-logout" class="btn" type="button">退出登录</button>
+      </div>
+    </div>
+
+    <div id="status-bar" class="status-bar">
+      <span id="status-text">正在加载内部探针监控数据...</span>
+      <span id="sync-time" class="mono">同步中...</span>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-head"><span>节点在线率</span><span id="kpi-online-pct" class="mono">—</span></div>
+        <div id="kpi-online" class="kpi-val mono">-- / --</div>
+        <div class="kpi-bar"><div id="kpi-online-bar" class="kpi-bar-fill"></div></div>
+        <div id="kpi-online-sub" class="kpi-sub">等待数据</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-head"><span>在线平均资源</span><span class="mono">CPU / RAM / DISK / PROC</span></div>
+        <div id="kpi-res" class="kpi-val mono">—</div>
+        <div id="kpi-res-sub" class="kpi-sub mono">RAM — · DISK — · 进程 —</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-head"><span>实时总速率</span><span class="mono">RX / TX</span></div>
+        <div id="kpi-rate" class="kpi-val mono">—</div>
+        <div id="kpi-rate-sub" class="kpi-sub mono">本日 — · 本月 —</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-head"><span>活跃网络连接</span><span class="mono">TCP / UDP</span></div>
+        <div id="kpi-conn" class="kpi-val mono">—</div>
+        <div id="kpi-conn-sub" class="kpi-sub mono">合计连接 —</div>
+      </div>
+    </div>
+
+    <div class="tabs" role="tablist" aria-label="内部监控分类">
+      <button class="tab active" type="button" role="tab" data-tab="resources">
+        系统资源 <span id="badge-resources" class="tab-badge mono">0/0</span>
+      </button>
+      <button class="tab" type="button" role="tab" data-tab="netproc">
+        网络连接 <span id="badge-netproc" class="tab-badge mono">—</span>
+      </button>
+      <button class="tab" type="button" role="tab" data-tab="network">
+        网络探测 <span id="badge-network" class="tab-badge mono">—</span>
+      </button>
+      <button class="tab" type="button" role="tab" data-tab="mesh">
+        网络互联 <span id="badge-mesh" class="tab-badge mono">—</span>
+      </button>
+    </div>
+
+    <div class="panel">
+      <!-- Tab 1: System Resources (CPU / RAM / Swap / Disk) -->
+      <section id="section-resources" class="section active">
+        <div class="toolbar">
+          <div class="toolbar-group">
+            <input id="res-search" type="text" placeholder="搜索节点名、序号、归属地或版本..." autocomplete="off" />
+            <div class="segmented" role="group" aria-label="在线筛选">
+              <button class="seg-btn active" type="button" data-res-filter="all">全部</button>
+              <button class="seg-btn" type="button" data-res-filter="online">在线</button>
+              <button class="seg-btn" type="button" data-res-filter="offline">离线</button>
+            </div>
+          </div>
+          <div class="toolbar-group">
+            <select id="res-sort" aria-label="资源排序">
+              <option value="node_no">按序号排序</option>
+              <option value="online">在线优先</option>
+              <option value="cpu">CPU 降序</option>
+              <option value="ram">内存 降序</option>
+              <option value="disk">硬盘 降序</option>
+              <option value="proc">进程数量 降序</option>
+            </select>
+          </div>
+        </div>
+        <div id="resources-container"><div class="empty-state">正在加载系统资源数据...</div></div>
+      </section>
+
+      <!-- Tab 2: Network Connections, Real-time Rate, Traffic & Processes -->
+      <section id="section-netproc" class="section">
+        <div class="toolbar">
+          <div class="toolbar-group">
+            <input id="np-search" type="text" placeholder="搜索节点名、IP、归属地或运营商..." autocomplete="off" />
+            <div class="segmented" role="group" aria-label="在线筛选">
+              <button class="seg-btn active" type="button" data-np-filter="all">全部</button>
+              <button class="seg-btn" type="button" data-np-filter="online">在线</button>
+              <button class="seg-btn" type="button" data-np-filter="offline">离线</button>
+            </div>
+          </div>
+          <div class="toolbar-group">
+            <select id="np-sort" aria-label="网络连接排序">
+              <option value="node_no">按序号排序</option>
+              <option value="rate">实时总速率降序</option>
+              <option value="tcp">TCP 连接降序</option>
+              <option value="udp">UDP 连接降序</option>
+              <option value="today_traffic">本日流量降序</option>
+              <option value="traffic">本月流量降序</option>
+            </select>
+          </div>
+        </div>
+        <div id="netproc-container"><div class="empty-state">正在加载网络连接数据...</div></div>
+      </section>
+
+      <!-- Tab 3: 24h Network Probe Results Matrix Table -->
+      <section id="section-network" class="section">
+        <div class="toolbar">
+          <div class="toolbar-group">
+            <input id="net-search" type="text" placeholder="搜索探针或测试目标..." autocomplete="off" />
+            <div class="segmented" role="group" aria-label="按探测协议筛选">
+              <button class="seg-btn active" type="button" data-net-proto="all">全部</button>
+              <button class="seg-btn" type="button" data-net-proto="icmp">ICMP</button>
+              <button class="seg-btn" type="button" data-net-proto="tcp">TCP</button>
+              <button class="seg-btn" type="button" data-net-proto="udp">UDP</button>
+              <button class="seg-btn" type="button" data-net-proto="http">HTTP</button>
+            </div>
+          </div>
+          <div class="toolbar-group">
+            <a class="btn" href="/mng/probe#network">配置测试目标网格 ↗</a>
+          </div>
+        </div>
+        <div id="network-matrix-container"><div class="empty-state">正在加载 24 小时网络探测结果...</div></div>
+      </section>
+
+      <!-- Tab 4: Network Interconnection (Mesh) Matrix -->
+      <section id="section-mesh" class="section">
+        <div class="toolbar">
+          <div class="toolbar-group">
+            <div class="segmented" role="group" aria-label="互联周期">
+              <button class="seg-btn mesh-period-btn active" type="button" data-mesh-period="24h">24小时</button>
+              <button class="seg-btn mesh-period-btn" type="button" data-mesh-period="30d">30天</button>
+              <button class="seg-btn mesh-period-btn" type="button" data-mesh-period="180d">180天</button>
+            </div>
+            <div class="segmented" role="group" aria-label="协议栈筛选">
+              <button class="seg-btn mesh-family-btn active" type="button" data-mesh-family="all">全部</button>
+              <button class="seg-btn mesh-family-btn" type="button" data-mesh-family="ipv4">IPv4</button>
+              <button class="seg-btn mesh-family-btn" type="button" data-mesh-family="ipv6">IPv6</button>
+            </div>
+          </div>
+          <div class="toolbar-group">
+            <span id="mesh-meta-pill" class="mono" style="font-size:12px;color:var(--text-sec)">周期 15 分钟 · 10 包/轮</span>
+            <a class="btn" href="/mng/probe#mesh">配置互联矩阵 ↗</a>
+          </div>
+        </div>
+        <div id="mesh-matrix-container"><div class="empty-state">正在加载网络互联数据...</div></div>
+      </section>
+    </div>
+  </div>
+  <div id="hour-block-tooltip" class="hour-tooltip" role="tooltip"></div>
+
+  <script>
+    const state = {
+      activeTab: 'resources',
+      autoRefresh: true,
+      overviewItems: [],
+      overviewLoaded: false,
+      resFilter: 'all',
+      resSort: 'node_no',
+      resQuery: '',
+      npFilter: 'all',
+      npSort: 'node_no',
+      npQuery: '',
+      netMatrix: null,
+      netLoaded: false,
+      netProto: 'all',
+      netQuery: '',
+      meshPeriod: '24h',
+      meshFamily: 'all',
+      meshData: null,
+      meshLoaded: false,
+    };
+
+    const tooltipEl = document.getElementById('hour-block-tooltip');
+
+    function escapeHTML(v) {
+      return String(v == null ? '' : v).replace(/[&<>"']/g, (ch) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      })[ch]);
+    }
+
+    function setStatusBar(text, level) {
+      const bar = document.getElementById('status-bar');
+      const el = document.getElementById('status-text');
+      if (el) el.textContent = String(text || '');
+      if (bar) {
+        bar.className = 'status-bar' + (level ? ' ' + level : '');
+      }
+    }
+
+    function updateSyncTime() {
+      const el = document.getElementById('sync-time');
+      if (el) el.textContent = (state.autoRefresh ? '已同步 ' : '已暂停 · ') + new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    }
+
+    async function requestJSON(url) {
+      const res = await fetch(url, { credentials: 'same-origin' });
+      if (res.status === 401) {
+        location.href = '/mng';
+        throw new Error('unauthorized');
+      }
+      const data = await res.json();
+      if (!res.ok) throw new Error((data && data.error) || ('HTTP ' + res.status));
+      return data;
+    }
+
+    function formatBytes(bytes) {
+      bytes = Number(bytes);
+      if (!Number.isFinite(bytes) || bytes < 0) return '—';
+      if (bytes === 0) return '0 B';
+      const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
+      let v = bytes;
+      let idx = 0;
+      while (v >= 1024 && idx < units.length - 1) { v /= 1024; idx += 1; }
+      const d = idx === 0 ? 0 : (v >= 100 ? 0 : (v >= 10 ? 1 : 2));
+      return v.toFixed(d) + ' ' + units[idx];
+    }
+
+    function formatRate(bps) {
+      bps = Number(bps);
+      if (!Number.isFinite(bps) || bps < 0) return '—';
+      const units = ['B/s', 'KiB/s', 'MiB/s', 'GiB/s', 'TiB/s'];
+      let v = bps;
+      let idx = 0;
+      while (v >= 1024 && idx < units.length - 1) { v /= 1024; idx += 1; }
+      const d = idx === 0 ? 0 : (v >= 100 ? 1 : (v >= 10 ? 1 : 2));
+      return v.toFixed(d) + ' ' + units[idx];
+    }
+
+    function formatOptionalInt(v) {
+      return (typeof v === 'number' && Number.isFinite(v) && v >= 0) ? String(Math.floor(v)) : '—';
+    }
+
+    function formatUptime(sec) {
+      sec = Number(sec);
+      if (!Number.isFinite(sec) || sec <= 0) return '—';
+      const d = Math.floor(sec / 86400);
+      const h = String(Math.floor((sec % 86400) / 3600)).padStart(2, '0');
+      const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+      const s = String(Math.floor(sec % 60)).padStart(2, '0');
+      return (d > 0 ? d + '天 ' : '') + h + ':' + m + ':' + s;
+    }
+
+    function formatDateTime(raw) {
+      if (!raw) return '—';
+      const d = new Date(raw);
+      return Number.isFinite(d.getTime()) ? d.toLocaleString('zh-CN', { hour12: false }) : String(raw);
+    }
+
+    function formatRelativeTime(raw) {
+      if (!raw) return '—';
+      const ts = Date.parse(raw);
+      if (!Number.isFinite(ts)) return String(raw);
+      const diff = Math.round((Date.now() - ts) / 1000);
+      if (diff < 5) return '刚刚';
+      if (diff < 60) return diff + '秒前';
+      if (diff < 3600) return Math.floor(diff / 60) + '分钟前';
+      if (diff < 86400) return Math.floor(diff / 3600) + '小时前';
+      return Math.floor(diff / 86400) + '天前';
+    }
+
+    function percentMetric(used, total, fallback) {
+      if (typeof used === 'number' && Number.isFinite(used) && used >= 0 && typeof total === 'number' && Number.isFinite(total) && total > 0) {
+        return Math.max(0, Math.min(100, (used / total) * 100));
+      }
+      if (typeof fallback === 'number' && Number.isFinite(fallback) && fallback >= 0) {
+        return Math.max(0, Math.min(100, fallback));
+      }
+      return -1;
+    }
+
+    function usageColor(pct) {
+      const p = Math.max(0, Math.min(100, Number(pct) || 0));
+      if (p < 60) return '#34d399';
+      if (p < 85) return '#facc15';
+      return '#f87171';
+    }
+
+    function renderBarCell(pct, absText) {
+      const valid = pct >= 0;
+      const w = valid ? pct.toFixed(1) : '0';
+      const color = valid ? usageColor(pct) : '#475569';
+      return `<div class="res-cell">
+        <div class="res-top mono">
+          <span class="res-pct">${valid ? pct.toFixed(1) + '%' : '—'}</span>
+          <span class="res-abs">${escapeHTML(absText || '')}</span>
+        </div>
+        <div class="bar-track"><div class="bar-fill" style="width:${w}%;background:${color}"></div></div>
+      </div>`;
+    }
+
+    function renderNodeCell(item) {
+      const name = String(item.node_name || ('#' + item.node_no)).trim();
+      const chips = [];
+      if (item.target_system) chips.push(`<span class="chip mono">${escapeHTML(item.target_system)}</span>`);
+      if (item.version) chips.push(`<span class="chip mono">${escapeHTML(item.version)}</span>`);
+      const locs = Array.isArray(item.locations) ? item.locations : [];
+      locs.forEach((loc) => chips.push(`<span class="chip">${escapeHTML(loc)}</span>`));
+      if (item.ipv4_carrier) chips.push(`<span class="chip v4">V4 ${escapeHTML(item.ipv4_carrier)}</span>`);
+      if (item.ipv6_carrier) chips.push(`<span class="chip v6">V6 ${escapeHTML(item.ipv6_carrier)}</span>`);
+      return `<div class="node-cell">
+        <div class="node-title-row">
+          <span class="dot${item.online ? ' online' : ''}"></span>
+          <span>${escapeHTML(name)}</span>
+          <span class="no-tag mono">#${escapeHTML(item.node_no)}</span>
+        </div>
+        ${chips.length ? `<div class="meta-line">${chips.join('')}</div>` : ''}
+      </div>`;
+    }
+
+    function updateKPIs() {
+      const items = state.overviewItems;
+      const total = items.length;
+      let online = 0, cpuSum = 0, cpuCnt = 0, ramSum = 0, ramCnt = 0, diskSum = 0, diskCnt = 0;
+      let rxRate = 0, txRate = 0, rateNodes = 0, todayBytes = 0, monthBytes = 0, trafficNodes = 0;
+      let tcpSum = 0, udpSum = 0, connNodes = 0, procSum = 0, procNodes = 0;
+
+      for (const item of items) {
+        const sys = item.system || {};
+        if (item.online) {
+          online += 1;
+          if (typeof sys.cpu_percent === 'number' && sys.cpu_percent >= 0) { cpuSum += sys.cpu_percent; cpuCnt += 1; }
+          const ram = percentMetric(sys.memory_used_bytes, sys.memory_total_bytes, sys.memory_used_percent);
+          if (ram >= 0) { ramSum += ram; ramCnt += 1; }
+          const disk = percentMetric(sys.disk_used_bytes, sys.disk_total_bytes, sys.disk_used_percent);
+          if (disk >= 0) { diskSum += disk; diskCnt += 1; }
+          if (sys.network_rate_available) {
+            rxRate += Math.max(0, Number(sys.network_rx_bytes_per_sec) || 0);
+            txRate += Math.max(0, Number(sys.network_tx_bytes_per_sec) || 0);
+            rateNodes += 1;
+          }
+          if (typeof sys.tcp_connections === 'number' && sys.tcp_connections >= 0) { tcpSum += sys.tcp_connections; connNodes += 1; }
+          if (typeof sys.udp_connections === 'number' && sys.udp_connections >= 0) { udpSum += sys.udp_connections; }
+          if (typeof sys.process_count === 'number' && sys.process_count >= 0) { procSum += sys.process_count; procNodes += 1; }
+        }
+        if (item.traffic && item.traffic.available) {
+          trafficNodes += 1;
+          todayBytes += Math.max(0, Number(item.traffic.today_rx_bytes) || 0) + Math.max(0, Number(item.traffic.today_tx_bytes) || 0);
+          monthBytes += Math.max(0, Number(item.traffic.month_rx_bytes) || 0) + Math.max(0, Number(item.traffic.month_tx_bytes) || 0);
+        }
+      }
+
+      const pct = total > 0 ? Math.round((online / total) * 100) : 0;
+      document.getElementById('badge-resources').textContent = `${online}/${total}`;
+      document.getElementById('badge-netproc').textContent = connNodes > 0 ? `${tcpSum + udpSum}` : '—';
+      document.getElementById('kpi-online').textContent = `${online} / ${total}`;
+      document.getElementById('kpi-online-pct').textContent = total > 0 ? pct + '%' : '—';
+      document.getElementById('kpi-online-bar').style.width = pct + '%';
+      document.getElementById('kpi-online-sub').textContent = total === 0 ? '暂无注册探针' : (online === total ? '全部节点在线' : `${total - online} 个节点离线`);
+
+      document.getElementById('kpi-res').textContent = cpuCnt > 0 ? `CPU ${(cpuSum / cpuCnt).toFixed(1)}%` : '—';
+      document.getElementById('kpi-res-sub').textContent = `RAM ${ramCnt > 0 ? (ramSum / ramCnt).toFixed(1) + '%' : '—'} · DISK ${diskCnt > 0 ? (diskSum / diskCnt).toFixed(1) + '%' : '—'} · 进程 ${procNodes > 0 ? procSum : '—'}`;
+
+      document.getElementById('kpi-rate').innerHTML = rateNodes > 0
+        ? `<span class="rate-rx">↓${escapeHTML(formatRate(rxRate))}</span> <span class="rate-tx">↑${escapeHTML(formatRate(txRate))}</span>`
+        : '—';
+      document.getElementById('kpi-rate-sub').textContent = trafficNodes > 0
+        ? `本日 ${formatBytes(todayBytes)} · 本月 ${formatBytes(monthBytes)}`
+        : '本日 — · 本月 —';
+
+      document.getElementById('kpi-conn').textContent = connNodes > 0 ? `TCP ${tcpSum} · UDP ${udpSum}` : '—';
+      document.getElementById('kpi-conn-sub').textContent = `在线活跃连接总计 ${connNodes > 0 ? (tcpSum + udpSum) : '—'}`;
+    }
+
+    function filterAndSortOverview(filter, sortBy, query) {
+      const q = String(query || '').trim().toLowerCase();
+      const list = state.overviewItems.filter((item) => {
+        if (filter === 'online' && !item.online) return false;
+        if (filter === 'offline' && item.online) return false;
+        if (!q) return true;
+        const hay = [
+          item.node_no, item.node_name, item.target_system, item.version,
+          (item.locations || []).join(' '), item.ipv4_carrier, item.ipv6_carrier,
+          (item.ipv4 || []).join(' '), (item.ipv6 || []).join(' ')
+        ].join(' ').toLowerCase();
+        return hay.includes(q);
+      });
+      list.sort((a, b) => {
+        const sa = a.system || {};
+        const sb = b.system || {};
+        if (sortBy === 'online' && Boolean(a.online) !== Boolean(b.online)) return a.online ? -1 : 1;
+        if (sortBy === 'cpu') {
+          const d = (Number(sb.cpu_percent) || -1) - (Number(sa.cpu_percent) || -1);
+          if (d !== 0) return d;
+        }
+        if (sortBy === 'ram') {
+          const d = percentMetric(sb.memory_used_bytes, sb.memory_total_bytes, sb.memory_used_percent) - percentMetric(sa.memory_used_bytes, sa.memory_total_bytes, sa.memory_used_percent);
+          if (d !== 0) return d;
+        }
+        if (sortBy === 'disk') {
+          const d = percentMetric(sb.disk_used_bytes, sb.disk_total_bytes, sb.disk_used_percent) - percentMetric(sa.disk_used_bytes, sa.disk_total_bytes, sa.disk_used_percent);
+          if (d !== 0) return d;
+        }
+        if (sortBy === 'rate') {
+          const ra = (a.online && sa.network_rate_available) ? (Number(sa.network_rx_bytes_per_sec || 0) + Number(sa.network_tx_bytes_per_sec || 0)) : -1;
+          const rb = (b.online && sb.network_rate_available) ? (Number(sb.network_rx_bytes_per_sec || 0) + Number(sb.network_tx_bytes_per_sec || 0)) : -1;
+          if (rb !== ra) return rb - ra;
+        }
+        if (sortBy === 'tcp') {
+          const ta = (a.online && typeof sa.tcp_connections === 'number') ? sa.tcp_connections : -1;
+          const tb = (b.online && typeof sb.tcp_connections === 'number') ? sb.tcp_connections : -1;
+          if (tb !== ta) return tb - ta;
+        }
+        if (sortBy === 'udp') {
+          const ua = (a.online && typeof sa.udp_connections === 'number') ? sa.udp_connections : -1;
+          const ub = (b.online && typeof sb.udp_connections === 'number') ? sb.udp_connections : -1;
+          if (ub !== ua) return ub - ua;
+        }
+        if (sortBy === 'proc') {
+          const pa = (a.online && typeof sa.process_count === 'number') ? sa.process_count : -1;
+          const pb = (b.online && typeof sb.process_count === 'number') ? sb.process_count : -1;
+          if (pb !== pa) return pb - pa;
+        }
+        if (sortBy === 'today_traffic') {
+          const tda = (a.traffic && a.traffic.available) ? (Number(a.traffic.today_rx_bytes || 0) + Number(a.traffic.today_tx_bytes || 0)) : -1;
+          const tdb = (b.traffic && b.traffic.available) ? (Number(b.traffic.today_rx_bytes || 0) + Number(b.traffic.today_tx_bytes || 0)) : -1;
+          if (tdb !== tda) return tdb - tda;
+        }
+        if (sortBy === 'traffic') {
+          const tra = (a.traffic && a.traffic.available) ? (Number(a.traffic.month_rx_bytes || 0) + Number(a.traffic.month_tx_bytes || 0)) : 0;
+          const trb = (b.traffic && b.traffic.available) ? (Number(b.traffic.month_rx_bytes || 0) + Number(b.traffic.month_tx_bytes || 0)) : 0;
+          if (trb !== tra) return trb - tra;
+        }
+        return Number(a.node_no || 0) - Number(b.node_no || 0);
+      });
+      return list;
+    }
+
+    function renderResourcesTab() {
+      const host = document.getElementById('resources-container');
+      if (!state.overviewLoaded) {
+        host.innerHTML = '<div class="empty-state">正在加载系统资源数据...</div>';
+        return;
+      }
+      const list = filterAndSortOverview(state.resFilter, state.resSort, state.resQuery);
+      if (!list.length) {
+        host.innerHTML = '<div class="empty-state">暂无符合条件的探针节点</div>';
+        return;
+      }
+      const rows = list.map((item) => {
+        const sys = item.system || {};
+        const cpu = percentMetric(null, null, sys.cpu_percent);
+        const ram = percentMetric(sys.memory_used_bytes, sys.memory_total_bytes, sys.memory_used_percent);
+        const swap = percentMetric(sys.swap_used_bytes, sys.swap_total_bytes, sys.swap_used_percent);
+        const disk = percentMetric(sys.disk_used_bytes, sys.disk_total_bytes, sys.disk_used_percent);
+        const ramAbs = sys.memory_total_bytes > 0 ? `${formatBytes(sys.memory_used_bytes)}/${formatBytes(sys.memory_total_bytes)}` : '—';
+        const swapAbs = sys.swap_total_bytes > 0 ? `${formatBytes(sys.swap_used_bytes)}/${formatBytes(sys.swap_total_bytes)}` : '—';
+        const diskAbs = sys.disk_total_bytes > 0 ? `${formatBytes(sys.disk_used_bytes)}/${formatBytes(sys.disk_total_bytes)}` : '—';
+        const proc = item.online ? formatOptionalInt(sys.process_count) : '—';
+        return `<tr class="${item.online ? 'online' : 'offline'}">
+          <td>${renderNodeCell(item)}</td>
+          <td>${renderBarCell(cpu, item.online ? '实时负载' : '离线')}</td>
+          <td>${renderBarCell(ram, ramAbs)}</td>
+          <td>${renderBarCell(swap, swapAbs)}</td>
+          <td>${renderBarCell(disk, diskAbs)}</td>
+          <td class="mono"><span class="num-strong">${escapeHTML(proc)}</span></td>
+          <td class="mono" title="开机: ${escapeHTML(formatDateTime(item.machine_boot_time))}&#10;最后上报: ${escapeHTML(formatDateTime(item.last_seen))}">
+            <div>${escapeHTML(formatUptime(item.machine_uptime_seconds))}</div>
+            <div style="font-size:10.5px;color:var(--text-muted)">心跳 ${escapeHTML(formatRelativeTime(item.last_seen))}</div>
+          </td>
+        </tr>`;
+      }).join('');
+      host.innerHTML = `<div class="table-wrap"><table class="data-table">
+        <thead><tr><th>探针节点</th><th>CPU</th><th>内存 (RAM)</th><th>Swap</th><th>硬盘 (DISK)</th><th>进程数量</th><th>运行 / 心跳</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>`;
+    }
+
+    function renderNetProcTab() {
+      const host = document.getElementById('netproc-container');
+      if (!state.overviewLoaded) {
+        host.innerHTML = '<div class="empty-state">正在加载网络连接数据...</div>';
+        return;
+      }
+      const list = filterAndSortOverview(state.npFilter, state.npSort, state.npQuery);
+      if (!list.length) {
+        host.innerHTML = '<div class="empty-state">暂无符合条件的探针节点</div>';
+        return;
+      }
+      const rows = list.map((item) => {
+        const sys = item.system || {};
+        const online = Boolean(item.online);
+        const rateHTML = (online && sys.network_rate_available)
+          ? `<div class="mono"><span class="rate-rx">↓ ${escapeHTML(formatRate(sys.network_rx_bytes_per_sec))}</span></div><div class="mono"><span class="rate-tx">↑ ${escapeHTML(formatRate(sys.network_tx_bytes_per_sec))}</span></div>`
+          : '<span class="mono" style="color:var(--text-muted)">—</span>';
+        const tcp = online ? formatOptionalInt(sys.tcp_connections) : '—';
+        const udp = online ? formatOptionalInt(sys.udp_connections) : '—';
+        const t = item.traffic || {};
+        const todayTrafficHTML = t.available
+          ? `<div class="mono" style="color:#fff;font-weight:600">${escapeHTML(formatBytes(Number(t.today_rx_bytes || 0) + Number(t.today_tx_bytes || 0)))}</div>
+             <div class="mono" style="font-size:10.5px;color:var(--text-sec)">↓${escapeHTML(formatBytes(t.today_rx_bytes))} · ↑${escapeHTML(formatBytes(t.today_tx_bytes))}</div>`
+          : '<span class="mono" style="color:var(--text-muted)">—</span>';
+        const trafficHTML = t.available
+          ? `<div class="mono" style="color:#fff;font-weight:600">${escapeHTML(formatBytes(Number(t.month_rx_bytes || 0) + Number(t.month_tx_bytes || 0)))}</div>
+             <div class="mono" style="font-size:10.5px;color:var(--text-sec)">↓${escapeHTML(formatBytes(t.month_rx_bytes))} · ↑${escapeHTML(formatBytes(t.month_tx_bytes))}</div>
+             <div class="mono" style="font-size:10px;color:var(--text-muted)">累计 ${escapeHTML(formatBytes(Number(t.total_rx_bytes || 0) + Number(t.total_tx_bytes || 0)))}</div>`
+          : '<span class="mono" style="color:var(--text-muted)">—</span>';
+        const ips = [].concat(
+          (item.ipv4 || []).map((ip) => `<div class="ip-line mono" title="${escapeHTML(ip)}">v4: ${escapeHTML(ip)}</div>`),
+          (item.ipv6 || []).map((ip) => `<div class="ip-line mono" title="${escapeHTML(ip)}">v6: ${escapeHTML(ip)}</div>`)
+        );
+        return `<tr class="${online ? 'online' : 'offline'}">
+          <td>${renderNodeCell(item)}</td>
+          <td>${rateHTML}</td>
+          <td class="mono"><span class="num-strong">${escapeHTML(tcp)}</span></td>
+          <td class="mono"><span class="num-strong">${escapeHTML(udp)}</span></td>
+          <td>${todayTrafficHTML}</td>
+          <td>${trafficHTML}</td>
+          <td><div class="ip-list">${ips.length ? ips.join('') : '<span style="color:var(--text-muted)">—</span>'}</div></td>
+        </tr>`;
+      }).join('');
+      host.innerHTML = `<div class="table-wrap"><table class="data-table">
+        <thead><tr><th>探针节点</th><th>实时网络速率</th><th>TCP 连接</th><th>UDP 连接</th><th>本日流量</th><th>本月 / 累计流量</th><th>节点 IP</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>`;
+    }
+
+    /* ================= 24h Slot & Baseline Classification (matches Dashboard Probe Cards) ================= */
+    function metricVal(v, max = Infinity) {
+      return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? v : null;
+    }
+
+    function geoDistanceBaselineMS(locations) {
+      const text = (Array.isArray(locations) ? locations.join(' ') : '').toLowerCase();
+      if (!text) return 80;
+      if (/内网|局域网|本地|lan|local/.test(text)) return 15;
+      if (/香港|澳门|台湾|日本|东京|大阪|韩国|首尔|新加坡|马来|泰国|越南|菲律宾|印尼|hong kong|taiwan|japan|tokyo|korea|singapore/.test(text)) return 68;
+      if (/美国|洛杉矶|圣何塞|西雅图|纽约|达拉斯|芝加哥|硅谷|加拿大|德国|法兰克福|英国|伦敦|法国|巴黎|荷兰|阿姆斯特丹|俄罗斯|澳大利亚|悉尼|欧洲|united states|usa|canada|germany|uk|france|netherlands|australia|europe|russia/.test(text)) return 170;
+      if (/中国|北京|上海|广州|深圳|杭州|南京|成都|重庆|武汉|西安|天津|苏州|厦门|china/.test(text)) return 38;
+      return 80;
+    }
+
+    function computeBaseline(locations, latencies, realtimeLat) {
+      const samples = Array.isArray(latencies)
+        ? latencies.filter((v) => typeof v === 'number' && Number.isFinite(v) && v > 0).sort((a, b) => a - b)
+        : [];
+      if (samples.length >= 3) {
+        return { baselineMS: Math.max(5, samples[Math.floor((samples.length - 1) * 0.2)]), source: '24h基线' };
+      }
+      const geoRef = geoDistanceBaselineMS(locations);
+      const rt = metricVal(realtimeLat);
+      const minObs = samples.length ? samples[0] : (rt != null && rt > 0 ? rt : null);
+      if (minObs != null && minObs < geoRef * 0.6) {
+        return { baselineMS: Math.max(5, minObs), source: '近期参考' };
+      }
+      return { baselineMS: geoRef, source: '距离参考' };
+    }
+
+    function classifySlot(bucket, baselineMS) {
+      if (!bucket || (bucket.latency == null && bucket.loss == null)) {
+        return { color: 'rgba(148, 163, 184, 0.16)', label: '无数据', deltaPct: null };
+      }
+      const lat = bucket.latency;
+      const loss = bucket.loss;
+      const base = Math.max(5, Number(baselineMS) || 80);
+      const deltaMS = lat != null ? (lat - base) : null;
+      const deltaPct = lat != null ? ((lat - base) / base) * 100 : null;
+      if (loss != null && loss >= 100 && lat == null) return { color: '#f87171', label: '全部超时', deltaPct };
+      if ((loss != null && loss >= 15) || lat == null) return { color: '#f87171', label: '丢包严重', deltaPct };
+      if (lat >= base * 1.9 && deltaMS >= 50) return { color: '#f87171', label: '延迟剧增', deltaPct };
+      if (loss != null && loss >= 5) return { color: '#fb923c', label: '中度丢包', deltaPct };
+      if (lat >= base * 1.45 && deltaMS >= 25) return { color: '#fb923c', label: '延迟明显上升', deltaPct };
+      if (loss != null && loss > 0) return { color: '#facc15', label: '轻微丢包', deltaPct };
+      if (lat >= base * 1.22 && deltaMS >= 12) return { color: '#facc15', label: '延迟小幅上升', deltaPct };
+      return { color: '#34d399', label: '正常', deltaPct };
+    }
+
+    function healthColor(lat, loss, stale, available) {
+      if (!available || stale) return '#8b949e';
+      const lv = metricVal(lat);
+      const lossV = metricVal(loss, 100);
+      if ((lossV != null && lossV >= 20) || lv == null) return '#fca5a5';
+      if (lossV != null && lossV > 0) return '#fde047';
+      return '#e6edf3';
+    }
+
+    function formatLatencyDisplay(lat, loss, available) {
+      if (!available) return '—';
+      const lv = metricVal(lat);
+      const lossV = metricVal(loss, 100);
+      if (lv == null) return (lossV != null && lossV >= 100) ? '超时' : '—';
+      return (lv >= 100 ? lv.toFixed(0) : lv.toFixed(1)) + ' ms';
+    }
+
+    function formatLossBadge(loss, available) {
+      const v = metricVal(loss, 100);
+      if (!available || v == null) return '<span class="loss-badge muted mono">—</span>';
+      if (v === 0) return '<span class="loss-badge ok mono">0%</span>';
+      if (v < 15) return `<span class="loss-badge warn mono">${v.toFixed(1)}%</span>`;
+      return `<span class="loss-badge bad mono">${v >= 100 ? '100%' : v.toFixed(1) + '%'}</span>`;
+    }
+
+    function formatHourRange(hourStartMS) {
+      const s = new Date(hourStartMS);
+      const e = new Date(hourStartMS + 3600000);
+      const d = s.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' });
+      const sh = s.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+      const eh = e.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+      return `${d} ${sh}–${eh}`;
+    }
+
+    function build24hSlots(series) {
+      const hourMS = 3600000;
+      const nowHourMS = Math.floor(Date.now() / hourMS) * hourMS;
+      const byHour = new Map();
+      (Array.isArray(series && series.points) ? series.points : []).forEach((p) => {
+        if (!p) return;
+        const ts = Date.parse(p.timestamp);
+        if (!Number.isFinite(ts)) return;
+        const h = Math.floor(ts / hourMS) * hourMS;
+        byHour.set(h, { latency: metricVal(p.latency_avg_ms), loss: metricVal(p.loss_percent, 100) });
+      });
+      const slots = [];
+      const validLatencies = [];
+      for (let offset = 23; offset >= 0; offset -= 1) {
+        const slotTs = nowHourMS - offset * hourMS;
+        let bucket = byHour.get(slotTs) || null;
+        if (!bucket && offset === 0 && series && series.available && !series.stale) {
+          const rtTs = Date.parse(series.timestamp);
+          if (!Number.isFinite(rtTs) || Math.floor(rtTs / hourMS) * hourMS === slotTs) {
+            bucket = { latency: metricVal(series.latency_avg_ms), loss: metricVal(series.loss_percent, 100) };
+          }
+        }
+        if (bucket && bucket.latency != null) validLatencies.push(bucket.latency);
+        slots.push({ label: formatHourRange(slotTs), bucket });
+      }
+      return { slots, validLatencies };
+    }
+
+    function legendHTML(rangeHint) {
+      return `<div class="legend-row">
+        <span class="mono">${escapeHTML(rangeHint)}</span>
+        <span class="legend-items">
+          <span class="legend-item"><span class="legend-dot" style="background:#34d399"></span>正常</span>
+          <span class="legend-item"><span class="legend-dot" style="background:#facc15"></span>波动</span>
+          <span class="legend-item"><span class="legend-dot" style="background:#fb923c"></span>延迟升/丢包</span>
+          <span class="legend-item"><span class="legend-dot" style="background:#f87171"></span>高丢包/超时</span>
+          <span class="legend-item"><span class="legend-dot" style="background:rgba(148,163,184,0.22)"></span>无数据</span>
+        </span>
+      </div>`;
+    }
+
+    /* ================= Tab 3: 24h Network Probe Results Matrix ================= */
+    function renderNetworkMatrixTab() {
+      const host = document.getElementById('network-matrix-container');
+      const payload = state.netMatrix;
+      if (!state.netLoaded || !payload) {
+        host.innerHTML = '<div class="empty-state">正在加载 24 小时网络探测结果...</div>';
+        return;
+      }
+      const allTargets = Array.isArray(payload.targets) ? payload.targets : [];
+      const allNodes = Array.isArray(payload.nodes) ? payload.nodes : [];
+      const cells = Array.isArray(payload.cells) ? payload.cells : [];
+      const cellMap = new Map();
+      let activeCount = 0;
+      cells.forEach((c) => {
+        if (!c) return;
+        if (c.enabled) activeCount += 1;
+        cellMap.set(`${c.node_id}|${c.task_id}`, c);
+      });
+      document.getElementById('badge-network').textContent = String(activeCount);
+
+      const q = state.netQuery.trim().toLowerCase();
+      const proto = state.netProto || 'all';
+      const targets = allTargets.filter((t) => {
+        const tp = String(t.protocol || 'icmp').toLowerCase();
+        if (proto !== 'all' && tp !== proto) return false;
+        if (!q) return true;
+        return [t.name, t.target, tp].join(' ').toLowerCase().includes(q) || allNodes.some((n) => [n.node_no, n.node_name].join(' ').toLowerCase().includes(q));
+      });
+      const nodes = allNodes.filter((n) => {
+        if (!q) return true;
+        const matchesNode = [n.node_no, n.node_name, (n.locations || []).join(' '), n.ipv4_carrier, n.ipv6_carrier].join(' ').toLowerCase().includes(q);
+        if (matchesNode) return true;
+        return targets.some((t) => [t.name, t.target, t.protocol].join(' ').toLowerCase().includes(q));
+      });
+
+      if (!allTargets.length) {
+        host.innerHTML = '<div class="empty-state">暂未配置网络探测目标，请前往「探针管理 → 网络测试」新增目标并勾选探针。</div>';
+        return;
+      }
+      if (!targets.length || !nodes.length) {
+        host.innerHTML = '<div class="empty-state">当前筛选条件下没有匹配的探针或测试目标</div>';
+        return;
+      }
+
+      const theadCols = targets.map((t) => {
+        const tp = String(t.protocol || 'icmp').toLowerCase();
+        const cycleMin = Math.max(1, Math.round((Number(t.cycle_sec) || 600) / 60));
+        return `<th data-mcol="${escapeHTML(t.id)}">
+          <div class="target-hdr-title" title="${escapeHTML(t.name)}">
+            <span class="proto-badge ${escapeHTML(tp)}">${escapeHTML(tp)}</span>
+            <span>${escapeHTML(t.name)}</span>
+          </div>
+          <div class="target-hdr-addr mono" title="${escapeHTML(t.target || '')}">${escapeHTML(t.target || '-')}</div>
+          <div class="target-hdr-meta mono">每 ${cycleMin} 分钟 · ${Number(t.count || 4)}次</div>
+        </th>`;
+      }).join('');
+
+      const tbodyRows = nodes.map((node) => {
+        const nodeName = String(node.node_name || ('#' + node.node_no)).trim();
+        const tds = targets.map((t) => {
+          const cell = cellMap.get(`${node.node_id}|${t.id}`);
+          if (!cell || (!cell.enabled && !cell.available && (!cell.points || !cell.points.length))) {
+            return `<td class="matrix-td empty" data-mrow="${escapeHTML(node.node_id)}" data-mcol="${escapeHTML(t.id)}">·</td>`;
+          }
+          const stale = !node.online || Boolean(cell.stale) || !cell.enabled;
+          const latText = formatLatencyDisplay(cell.latency_avg_ms, cell.loss_percent, cell.available);
+          const valColor = healthColor(cell.latency_avg_ms, cell.loss_percent, stale, cell.available);
+          const lossHTML = formatLossBadge(cell.loss_percent, cell.available);
+          const freshText = !cell.available ? '待采样' : (stale ? (cell.enabled ? '已过期' : '已关闭') : formatRelativeTime(cell.timestamp));
+
+          const built = build24hSlots(cell);
+          const baseInfo = computeBaseline(node.locations, built.validLatencies, cell.latency_avg_ms);
+          const tp = String(t.protocol || 'icmp').toUpperCase();
+          const slotsHTML = built.slots.map(({ label, bucket }) => {
+            const cls = classifySlot(bucket, baseInfo.baselineMS);
+            let tip = `${nodeName} → ${t.name} [${tp}] · ${label}\n状态: ${cls.label}`;
+            if (bucket && (bucket.latency != null || bucket.loss != null)) {
+              const bLat = formatLatencyDisplay(bucket.latency, bucket.loss, true);
+              const bLoss = bucket.loss == null ? '—' : (bucket.loss.toFixed(1) + '%');
+              const delta = cls.deltaPct != null ? ` (${cls.deltaPct >= 0 ? '+' : ''}${cls.deltaPct.toFixed(0)}%)` : '';
+              tip += `\n延迟: ${bLat}${delta} · 丢包: ${bLoss}\n参考: ${baseInfo.baselineMS.toFixed(0)} ms (${baseInfo.source})`;
+            }
+            return `<span class="hour24-cell" style="background:${cls.color}" data-h-tip="${escapeHTML(tip)}"></span>`;
+          }).join('');
+
+          const headTitle = cell.available
+            ? `目标: ${t.target}\n最近上报: ${formatDateTime(cell.timestamp)}${cell.error ? '\n错误: ' + cell.error : ''}`
+            : `目标: ${t.target}\n等待探针上报`;
+          return `<td class="matrix-td" data-mrow="${escapeHTML(node.node_id)}" data-mcol="${escapeHTML(t.id)}">
+            <div class="probe-24h-block${stale ? ' stale' : ''}" style="--val-color:${valColor}">
+              <div class="probe-24h-top" title="${escapeHTML(headTitle)}">
+                <span class="probe-24h-rt"><span class="probe-24h-lat mono">${escapeHTML(latText)}</span>${lossHTML}</span>
+                <span class="fresh-mini mono">${escapeHTML(freshText)}</span>
+              </div>
+              <div class="hour24-strip slots-24" aria-label="过去24小时按小时状态">${slotsHTML}</div>
+            </div>
+          </td>`;
+        }).join('');
+
+        return `<tr>
+          <th class="row-hdr" data-mrow="${escapeHTML(node.node_id)}">${renderNodeCell(node)}</th>
+          ${tds}
+        </tr>`;
+      }).join('');
+
+      host.innerHTML = legendHTML('过去 24 小时按小时状态（24h前 → 现在，每格 1 小时）')
+        + `<div class="matrix-scroll" data-hover-matrix="1"><table class="matrix-table">
+          <thead><tr><th class="corner">探针 ↓ \\ 测试目标 →</th>${theadCols}</tr></thead>
+          <tbody>${tbodyRows}</tbody>
+        </table></div>`;
+    }
+
+    /* ================= Tab 4: Network Interconnection (Mesh) Matrix ================= */
+    function formatDayDate(tsMS) {
+      const d = new Date(tsMS);
+      return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+    }
+
+    function formatDayRangeLabel(startMS, spanDays) {
+      const s = new Date(startMS);
+      const e = new Date(startMS + (spanDays - 1) * 86400000);
+      const fmt = (d) => `${String(d.getUTCMonth() + 1).padStart(2, '0')}/${String(d.getUTCDate()).padStart(2, '0')}`;
+      return spanDays <= 1 ? formatDayDate(startMS) : `${fmt(s)}–${fmt(e)} (${spanDays}天)`;
+    }
+
+    function buildMeshSlots(series, period) {
+      if (period === '24h') {
+        const b = build24hSlots(series);
+        return { slots: b.slots, validLatencies: b.validLatencies, slotCount: 24 };
+      }
+      const dayMS = 86400000;
+      const nowUTC = new Date();
+      const todayUTCMS = Date.UTC(nowUTC.getUTCFullYear(), nowUTC.getUTCMonth(), nowUTC.getUTCDate());
+      const byDay = new Map();
+      (Array.isArray(series && series.points) ? series.points : []).forEach((p) => {
+        if (!p) return;
+        const ts = Date.parse(p.timestamp);
+        if (!Number.isFinite(ts)) return;
+        const d = new Date(ts);
+        const key = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+        byDay.set(key, { latency: metricVal(p.latency_avg_ms), loss: metricVal(p.loss_percent, 100) });
+      });
+      const spanDays = period === '180d' ? 6 : 1;
+      const totalSlots = 30;
+      const startDayMS = todayUTCMS - (totalSlots * spanDays - 1) * dayMS;
+      const slots = [];
+      const validLatencies = [];
+      for (let i = 0; i < totalSlots; i += 1) {
+        const blockStart = startDayMS + i * spanDays * dayMS;
+        let latSum = 0, latCnt = 0, lossSum = 0, lossCnt = 0;
+        for (let d = 0; d < spanDays; d += 1) {
+          const rec = byDay.get(blockStart + d * dayMS);
+          if (!rec) continue;
+          if (rec.latency != null) { latSum += rec.latency; latCnt += 1; }
+          if (rec.loss != null) { lossSum += rec.loss; lossCnt += 1; }
+        }
+        const bucket = (latCnt > 0 || lossCnt > 0)
+          ? { latency: latCnt > 0 ? latSum / latCnt : null, loss: lossCnt > 0 ? lossSum / lossCnt : null }
+          : null;
+        if (bucket && bucket.latency != null) validLatencies.push(bucket.latency);
+        slots.push({ label: formatDayRangeLabel(blockStart, spanDays), bucket });
+      }
+      return { slots, validLatencies, slotCount: 30 };
+    }
+
+    function renderMeshFamilyBlock(src, dst, family, series, period) {
+      const stale = !src.online || Boolean(series.stale);
+      const latText = formatLatencyDisplay(series.latency_avg_ms, series.loss_percent, series.available);
+      const valColor = healthColor(series.latency_avg_ms, series.loss_percent, stale, series.available);
+      const lossHTML = formatLossBadge(series.loss_percent, series.available);
+      const built = buildMeshSlots(series, period);
+      const locs = [].concat(src.locations || [], dst.locations || []);
+      const baseInfo = computeBaseline(locs, built.validLatencies, series.latency_avg_ms);
+      const famShort = family === 'ipv6' ? 'v6' : 'v4';
+      const srcName = src.node_name || ('#' + src.node_no);
+      const dstName = dst.node_name || ('#' + dst.node_no);
+      const slotsHTML = built.slots.map(({ label, bucket }) => {
+        const cls = classifySlot(bucket, baseInfo.baselineMS);
+        let tip = `${srcName} → ${dstName} [${family.toUpperCase()}] · ${label}\n状态: ${cls.label}`;
+        if (bucket && (bucket.latency != null || bucket.loss != null)) {
+          const bLat = formatLatencyDisplay(bucket.latency, bucket.loss, true);
+          const bLoss = bucket.loss == null ? '—' : (bucket.loss.toFixed(1) + '%');
+          const delta = cls.deltaPct != null ? ` (${cls.deltaPct >= 0 ? '+' : ''}${cls.deltaPct.toFixed(0)}%)` : '';
+          tip += `\n延迟: ${bLat}${delta} · 丢包: ${bLoss}\n参考: ${baseInfo.baselineMS.toFixed(0)} ms (${baseInfo.source})`;
+        }
+        return `<span class="hour24-cell" style="background:${cls.color}" data-h-tip="${escapeHTML(tip)}"></span>`;
+      }).join('');
+      return `<div class="probe-24h-block${stale ? ' stale' : ''}" style="--val-color:${valColor}">
+        <div class="probe-24h-top" title="最近探测: ${escapeHTML(formatDateTime(series.timestamp))}">
+          <span class="mesh-fam-tag ${famShort} mono">${famShort}</span>
+          <span class="probe-24h-rt"><span class="probe-24h-lat mono">${escapeHTML(latText)}</span>${lossHTML}</span>
+        </div>
+        <div class="hour24-strip slots-${built.slotCount}">${slotsHTML}</div>
+      </div>`;
+    }
+
+    function renderMeshTab() {
+      const host = document.getElementById('mesh-matrix-container');
+      const payload = state.meshData;
+      if (!state.meshLoaded || !payload) {
+        host.innerHTML = '<div class="empty-state">正在加载网络互联数据...</div>';
+        return;
+      }
+      const allNodes = Array.isArray(payload.nodes) ? payload.nodes : [];
+      const rawSources = Array.isArray(payload.source_nodes) && payload.source_nodes.length ? payload.source_nodes : allNodes;
+      const rawTargets = Array.isArray(payload.target_nodes) && payload.target_nodes.length ? payload.target_nodes : allNodes;
+      const cells = Array.isArray(payload.cells) ? payload.cells : [];
+      const cycleMin = Math.max(1, Math.round((Number(payload.cycle_sec) || 900) / 60));
+      const count = Number(payload.count) || 10;
+      const famFilter = state.meshFamily || 'all';
+      let linkCount = 0;
+      const cellMap = new Map();
+      const activeSrc = new Set();
+      const activeDst = new Set();
+      cells.forEach((c) => {
+        if (!c) return;
+        const hasV4 = Boolean(c.ipv4 && c.ipv4.enabled);
+        const hasV6 = Boolean(c.ipv6 && c.ipv6.enabled);
+        if (hasV4) linkCount += 1;
+        if (hasV6) linkCount += 1;
+        cellMap.set(`${c.source_node_no}->${c.target_node_no}`, c);
+        if ((famFilter === 'all' && (hasV4 || hasV6)) || (famFilter === 'ipv4' && hasV4) || (famFilter === 'ipv6' && hasV6)) {
+          activeSrc.add(c.source_node_no);
+          activeDst.add(c.target_node_no);
+        }
+      });
+      document.getElementById('badge-mesh').textContent = String(linkCount);
+      document.getElementById('mesh-meta-pill').textContent = `周期 ${cycleMin} 分钟 · ${count} 包 ICMP · 启用 ${linkCount} 项`;
+
+      if (!allNodes.length || !cells.length || linkCount === 0) {
+        host.innerHTML = '<div class="empty-state">暂未配置节点互联探测，请前往「探针管理 → 互联探测」勾选启用。</div>';
+        return;
+      }
+      const rowNodes = rawSources.filter((n) => activeSrc.has(n.node_no));
+      const colNodes = rawTargets.filter((n) => activeDst.has(n.node_no));
+      if (!rowNodes.length || !colNodes.length) {
+        host.innerHTML = '<div class="empty-state">当前协议栈筛选下没有启用的互联探测</div>';
+        return;
+      }
+      const period = payload.period || state.meshPeriod || '24h';
+      const rangeHint = period === '24h' ? '24h前 → 现在 (每格 1 小时)' : (period === '30d' ? '30天前 → 今天 (每格 1 天)' : '180天前 → 今天 (每格 6 天)');
+
+      const theadCols = colNodes.map((dst) => `<th data-mcol="${dst.node_no}">${renderNodeCell(dst)}</th>`).join('');
+      const tbodyRows = rowNodes.map((src) => {
+        const tds = colNodes.map((dst) => {
+          if (src.node_no === dst.node_no) {
+            return `<td class="matrix-td self" data-mrow="${src.node_no}" data-mcol="${dst.node_no}">—</td>`;
+          }
+          const cell = cellMap.get(`${src.node_no}->${dst.node_no}`);
+          const blocks = [];
+          if (cell && cell.ipv4 && cell.ipv4.enabled && (famFilter === 'all' || famFilter === 'ipv4')) {
+            blocks.push(renderMeshFamilyBlock(src, dst, 'ipv4', cell.ipv4, period));
+          }
+          if (cell && cell.ipv6 && cell.ipv6.enabled && (famFilter === 'all' || famFilter === 'ipv6')) {
+            blocks.push(renderMeshFamilyBlock(src, dst, 'ipv6', cell.ipv6, period));
+          }
+          if (!blocks.length) {
+            return `<td class="matrix-td empty" data-mrow="${src.node_no}" data-mcol="${dst.node_no}">·</td>`;
+          }
+          return `<td class="matrix-td" data-mrow="${src.node_no}" data-mcol="${dst.node_no}"><div class="mesh-cell-stack">${blocks.join('')}</div></td>`;
+        }).join('');
+        return `<tr><th class="row-hdr" data-mrow="${src.node_no}">${renderNodeCell(src)}</th>${tds}</tr>`;
+      }).join('');
+
+      host.innerHTML = legendHTML(rangeHint)
+        + `<div class="matrix-scroll" data-hover-matrix="1"><table class="matrix-table">
+          <thead><tr><th class="corner">源节点 ↓ \\ 目标节点 →</th>${theadCols}</tr></thead>
+          <tbody>${tbodyRows}</tbody>
+        </table></div>`;
+    }
+
+    /* ================= Data Fetching ================= */
+    async function fetchOverview() {
+      const data = await requestJSON('/mng/api/monitor/overview');
+      state.overviewItems = Array.isArray(data.items) ? data.items : [];
+      state.overviewLoaded = true;
+      updateKPIs();
+      if (state.activeTab === 'resources') renderResourcesTab();
+      if (state.activeTab === 'netproc') renderNetProcTab();
+    }
+
+    async function fetchNetworkMatrix() {
+      const data = await requestJSON('/mng/api/monitor/network-matrix');
+      state.netMatrix = data;
+      state.netLoaded = true;
+      let active = 0;
+      (Array.isArray(data.cells) ? data.cells : []).forEach((c) => { if (c && c.enabled) active += 1; });
+      document.getElementById('badge-network').textContent = String(active);
+      if (state.activeTab === 'network') renderNetworkMatrixTab();
+    }
+
+    async function fetchMesh() {
+      const data = await requestJSON('/mng/api/monitor/mesh?period=' + encodeURIComponent(state.meshPeriod));
+      state.meshData = data;
+      state.meshLoaded = true;
+      let cnt = 0;
+      (Array.isArray(data.cells) ? data.cells : []).forEach((c) => {
+        if (c && c.ipv4 && c.ipv4.enabled) cnt += 1;
+        if (c && c.ipv6 && c.ipv6.enabled) cnt += 1;
+      });
+      document.getElementById('badge-mesh').textContent = String(cnt);
+      if (state.activeTab === 'mesh') renderMeshTab();
+    }
+
+    async function refreshActive(all) {
+      try {
+        if (all) {
+          await Promise.all([fetchOverview(), fetchNetworkMatrix(), fetchMesh()]);
+        } else if (state.activeTab === 'resources' || state.activeTab === 'netproc') {
+          await fetchOverview();
+        } else if (state.activeTab === 'network') {
+          await fetchNetworkMatrix();
+        } else if (state.activeTab === 'mesh') {
+          await fetchMesh();
+        }
+        setStatusBar('内部探针监控数据已更新', 'ok');
+        updateSyncTime();
+      } catch (err) {
+        if (String(err && err.message) !== 'unauthorized') {
+          setStatusBar(`刷新失败：${err && err.message ? err.message : err}`, 'err');
+        }
+      }
+    }
+
+    function switchTab(tab) {
+      if (!['resources', 'netproc', 'network', 'mesh'].includes(tab)) tab = 'resources';
+      state.activeTab = tab;
+      document.querySelectorAll('.tab').forEach((btn) => btn.classList.toggle('active', btn.getAttribute('data-tab') === tab));
+      document.querySelectorAll('.section').forEach((sec) => sec.classList.toggle('active', sec.id === 'section-' + tab));
+      if (tab === 'resources') renderResourcesTab();
+      if (tab === 'netproc') renderNetProcTab();
+      if (tab === 'network') {
+        if (state.netLoaded) renderNetworkMatrixTab();
+        else void refreshActive(false);
+      }
+      if (tab === 'mesh') {
+        if (state.meshLoaded) renderMeshTab();
+        else void refreshActive(false);
+      }
+    }
+
+    /* ================= Hover Crosshair & Tooltip ================= */
+    function showTooltip(cell, x, y) {
+      const raw = cell && cell.getAttribute('data-h-tip');
+      if (!raw || !tooltipEl) return;
+      const lines = raw.split('\n');
+      tooltipEl.innerHTML = lines.map((line, i) => i === 0
+        ? `<div style="font-weight:600;color:#fff;margin-bottom:2px">${escapeHTML(line)}</div>`
+        : `<div class="mono" style="color:var(--text-sec)">${escapeHTML(line)}</div>`
+      ).join('');
+      tooltipEl.classList.add('visible');
+      const w = tooltipEl.offsetWidth || 220;
+      const h = tooltipEl.offsetHeight || 68;
+      let left = x + 12;
+      if (left + w > window.innerWidth - 10) left = x - w - 12;
+      if (left < 8) left = 8;
+      let top = y - h - 10;
+      if (top < 8) top = y + 14;
+      if (top + h > window.innerHeight - 8) top = Math.max(8, window.innerHeight - h - 8);
+      tooltipEl.style.transform = `translate(${Math.round(left)}px,${Math.round(top)}px)`;
+    }
+
+    function hideTooltip() {
+      if (tooltipEl) tooltipEl.classList.remove('visible');
+    }
+
+    function bindMatrixInteractions(container) {
+      const clearCross = () => {
+        container.querySelectorAll('.is-hover-axis, .is-hover-cross').forEach((el) => {
+          el.classList.remove('is-hover-axis', 'is-hover-cross');
+        });
+      };
+      container.addEventListener('mouseover', (e) => {
+        const td = e.target.closest('.matrix-td');
+        clearCross();
+        if (td) {
+          const r = td.getAttribute('data-mrow');
+          const c = td.getAttribute('data-mcol');
+          if (r) {
+            const rh = container.querySelector(`th.row-hdr[data-mrow="${CSS.escape(r)}"]`);
+            if (rh) rh.classList.add('is-hover-axis');
+          }
+          if (c) {
+            const ch = container.querySelector(`thead th[data-mcol="${CSS.escape(c)}"]`);
+            if (ch) ch.classList.add('is-hover-axis');
+          }
+          td.classList.add('is-hover-cross');
+        }
+        const cell = e.target.closest('.hour24-cell');
+        if (cell) showTooltip(cell, e.clientX, e.clientY);
+      });
+      container.addEventListener('mousemove', (e) => {
+        const cell = e.target.closest('.hour24-cell');
+        if (cell) showTooltip(cell, e.clientX, e.clientY);
+        else hideTooltip();
+      });
+      container.addEventListener('mouseleave', () => { clearCross(); hideTooltip(); });
+    }
+
+    bindMatrixInteractions(document.getElementById('network-matrix-container'));
+    bindMatrixInteractions(document.getElementById('mesh-matrix-container'));
+    document.addEventListener('scroll', hideTooltip, true);
+
+    /* ================= Event Bindings ================= */
+    document.querySelectorAll('.tab').forEach((btn) => {
+      btn.addEventListener('click', () => switchTab(btn.getAttribute('data-tab')));
+    });
+
+    document.getElementById('res-search').addEventListener('input', (e) => { state.resQuery = e.target.value; renderResourcesTab(); });
+    document.getElementById('res-sort').addEventListener('change', (e) => { state.resSort = e.target.value; renderResourcesTab(); });
+    document.querySelectorAll('[data-res-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.resFilter = btn.getAttribute('data-res-filter') || 'all';
+        document.querySelectorAll('[data-res-filter]').forEach((b) => b.classList.toggle('active', b === btn));
+        renderResourcesTab();
+      });
+    });
+
+    document.getElementById('np-search').addEventListener('input', (e) => { state.npQuery = e.target.value; renderNetProcTab(); });
+    document.getElementById('np-sort').addEventListener('change', (e) => { state.npSort = e.target.value; renderNetProcTab(); });
+    document.querySelectorAll('[data-np-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.npFilter = btn.getAttribute('data-np-filter') || 'all';
+        document.querySelectorAll('[data-np-filter]').forEach((b) => b.classList.toggle('active', b === btn));
+        renderNetProcTab();
+      });
+    });
+
+    document.getElementById('net-search').addEventListener('input', (e) => { state.netQuery = e.target.value; renderNetworkMatrixTab(); });
+    document.querySelectorAll('[data-net-proto]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.netProto = btn.getAttribute('data-net-proto') || 'all';
+        document.querySelectorAll('[data-net-proto]').forEach((b) => b.classList.toggle('active', b === btn));
+        renderNetworkMatrixTab();
+      });
+    });
+
+    document.querySelectorAll('.mesh-period-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.getAttribute('data-mesh-period') || '24h';
+        if (next === state.meshPeriod) return;
+        state.meshPeriod = next;
+        document.querySelectorAll('.mesh-period-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        void fetchMesh().then(() => updateSyncTime()).catch((err) => setStatusBar(`加载互联失败：${err.message || err}`, 'err'));
+      });
+    });
+    document.querySelectorAll('.mesh-family-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.meshFamily = btn.getAttribute('data-mesh-family') || 'all';
+        document.querySelectorAll('.mesh-family-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        renderMeshTab();
+      });
+    });
+
+    document.getElementById('btn-auto-refresh').addEventListener('click', () => {
+      state.autoRefresh = !state.autoRefresh;
+      const btn = document.getElementById('btn-auto-refresh');
+      btn.textContent = state.autoRefresh ? '暂停刷新' : '恢复刷新';
+      btn.classList.toggle('active', !state.autoRefresh);
+      updateSyncTime();
+      if (state.autoRefresh) void refreshActive(false);
+    });
+    document.getElementById('btn-refresh-now').addEventListener('click', () => { void refreshActive(true); });
+    document.getElementById('btn-back').addEventListener('click', () => { location.href = '/mng/panel'; });
+    document.getElementById('btn-logout').addEventListener('click', async () => {
+      await fetch('/mng/api/logout', { method: 'POST', credentials: 'same-origin' });
+      location.href = '/mng';
+    });
+
+    (async function init() {
+      const hashTab = String(location.hash || '').replace(/^#/, '').trim();
+      if (['resources', 'netproc', 'network', 'mesh'].includes(hashTab)) {
+        switchTab(hashTab);
+      }
+      await refreshActive(true);
+      setInterval(() => {
+        if (!document.hidden && state.autoRefresh && (state.activeTab === 'resources' || state.activeTab === 'netproc')) {
+          void refreshActive(false);
+        }
+      }, 5000);
+      setInterval(() => {
+        if (!document.hidden && state.autoRefresh && (state.activeTab === 'network' || state.activeTab === 'mesh')) {
+          void refreshActive(false);
+        }
+      }, 30000);
+    })();
+  </script>
+</body>
+</html>

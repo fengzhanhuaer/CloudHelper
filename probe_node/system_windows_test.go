@@ -22,4 +22,14 @@ func TestWindowsSystemMetricsAvailable(t *testing.T) {
 	if diskTotal == 0 || diskUsed == 0 || diskUsed > diskTotal {
 		t.Fatalf("unexpected disk metrics: total=%d used=%d", diskTotal, diskUsed)
 	}
+
+	tcpCount, tcpOK, udpCount, udpOK := readConnectionCounts()
+	if (tcpOK && tcpCount < 0) || (udpOK && udpCount < 0) {
+		t.Fatalf("unexpected connection counts: tcp=(%d,%t) udp=(%d,%t)", tcpCount, tcpOK, udpCount, udpOK)
+	}
+
+	procCount, procOK := readProcessCount()
+	if !procOK || procCount <= 0 {
+		t.Fatalf("unexpected process count: count=%d ok=%t", procCount, procOK)
+	}
 }

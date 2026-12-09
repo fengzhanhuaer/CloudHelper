@@ -27,6 +27,9 @@ func TestAccumulateProbeTrafficFromReport(t *testing.T) {
 	if usage.MonthRXBytes != 500 || usage.MonthTXBytes != 700 || usage.PeriodStart != "2026-10-01" {
 		t.Fatalf("monthly usage=%+v, want RX=500 TX=700 from 2026-10-01", usage)
 	}
+	if usage.TodayRXBytes != 500 || usage.TodayTXBytes != 700 {
+		t.Fatalf("today usage=%+v, want RX=500 TX=700", usage)
+	}
 
 	if err := accumulateProbeTrafficFromReport("7", 50, 90, "2026-10-13T00:02:00Z"); err != nil {
 		t.Fatalf("save reset counter: %v", err)
@@ -35,8 +38,15 @@ func TestAccumulateProbeTrafficFromReport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload usage: %v", err)
 	}
-	if usage.TotalRXBytes != 550 || usage.TotalTXBytes != 790 || usage.MonthRXBytes != 550 || usage.MonthTXBytes != 790 {
+	if usage.TotalRXBytes != 550 || usage.TotalTXBytes != 790 || usage.MonthRXBytes != 550 || usage.MonthTXBytes != 790 || usage.TodayRXBytes != 550 || usage.TodayTXBytes != 790 {
 		t.Fatalf("usage after counter reset=%+v, want RX=550 TX=790", usage)
+	}
+	nextDayUsage, err := loadProbeTrafficUsage("7", 1, time.Date(2026, 10, 14, 12, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("load next day usage: %v", err)
+	}
+	if nextDayUsage.TodayRXBytes != 0 || nextDayUsage.TodayTXBytes != 0 || nextDayUsage.MonthRXBytes != 550 || nextDayUsage.MonthTXBytes != 790 {
+		t.Fatalf("next day usage=%+v, want today=0/0 month=550/790", nextDayUsage)
 	}
 }
 

@@ -1,6 +1,11 @@
 package main
 
-import "testing"
+import (
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
 
 func TestProbeNetworkMonitorLatencyDoesNotParseRunDuration(t *testing.T) {
 	for _, output := range []string{
@@ -33,5 +38,80 @@ func TestProbeNetworkMonitorLatencyReplyFormats(t *testing.T) {
 				t.Fatalf("latency=%v ok=%v want=%v", latency, ok, tc.want)
 			}
 		})
+	}
+}
+
+func TestProbeNetworkMonitorTargetNormalizationByProtocol(t *testing.T) {
+	if got, err := normalizeProbeNetworkMonitorTargetsForProtocol("icmp", []string{"1.1.1.1", "Example.COM"}); err != nil || len(got) != 2 || got[1] != "example.com" {
+		t.Fatalf("icmp normalize=%v err=%v", got, err)
+	}
+	if got, err := normalizeProbeNetworkMonitorTargetsForProtocol("tcp", []string{"1.1.1.1:443", "tcp://Example.COM:80"}); err != nil || len(got) != 2 || got[1] != "example.com:80" {
+		t.Fatalf("tcp normalize=%v err=%v", got, err)
+	}
+	if _, err := normalizeProbeNetworkMonitorTargetsForProtocol("tcp", []string{"1.1.1.1"}); err == nil {
+		t.Fatal("expected tcp target without port to fail")
+	}
+	if got, err := normalizeProbeNetworkMonitorTargetsForProtocol("udp", []string{"8.8.8.8:53"}); err != nil || len(got) != 1 || got[0] != "8.8.8.8:53" {
+		t.Fatalf("udp normalize=%v err=%v", got, err)
+	}
+	if got, err := normalizeProbeNetworkMonitorTargetsForProtocol("http", []string{"example.com/health"}); err != nil || len(got) != 1 || got[0] != "https://example.com/health" {
+		t.Fatalf("http normalize=%v err=%v", got, err)
+	}
+}
+
+func TestProbeNetworkMonitorTCPUDPHTTPProbes(t *testing.T) {
+	// TCP local listener
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Skipf("tcp listen unavailable in sandbox: %v", err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, acceptErr := ln.Accept()
+			if acceptErr != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+	tcpRes := probeNetworkMonitorTargetWithProtocol("tcp", ln.Addr().String(), 2, 1000)
+	if tcpRes.Protocol != "tcp" || tcpRes.Sent != 2 || tcpRes.Received != 2 || tcpRes.LossPercent != 0 {
+		t.Fatalf("unexpected tcp result: %+v", tcpRes)
+	}
+
+	// UDP local echo listener
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("udp listen failed: %v", err)
+	}
+	defer pc.Close()
+	go func() {
+		buf := make([]byte, 256)
+		for {
+			n, addr, readErr := pc.ReadFrom(buf)
+			if readErr != nil {
+				return
+			}
+			_, _ = pc.WriteTo(buf[:n], addr)
+		}
+	}()
+	udpRes := probeNetworkMonitorTargetWithProtocol("udp", pc.LocalAddr().String(), 2, 1000)
+	if udpRes.Protocol != "udp" || udpRes.Sent != 2 || udpRes.Received != 2 || udpRes.LossPercent != 0 {
+		t.Fatalf("unexpected udp result: %+v", udpRes)
+	}
+
+	// HTTP local test server (rejects HEAD with 405 to test GET fallback too)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	httpRes := probeNetworkMonitorTargetWithProtocol("http", srv.URL, 2, 1000)
+	if httpRes.Protocol != "http" || httpRes.Sent != 2 || httpRes.Received != 2 || httpRes.LossPercent != 0 {
+		t.Fatalf("unexpected http result: %+v", httpRes)
 	}
 }

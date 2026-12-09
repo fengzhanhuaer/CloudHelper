@@ -34,6 +34,7 @@ type mngQuickNavItem struct {
 var mngQuickNavItems = []mngQuickNavItem{
 	{Path: "/mng/settings", Label: "系统设置"},
 	{Path: "/mng/probe", Label: "探针管理"},
+	{Path: "/mng/monitor", Label: "探针监控"},
 	{Path: "/mng/backup", Label: "备份管理"},
 	{Path: "/mng/notepad", Label: "记事本"},
 	{Path: "/mng/subscriptions", Label: "订阅提醒"},
@@ -89,6 +90,9 @@ var (
 
 	//go:embed mng_pages/probe.html
 	mngProbePageHTML string
+
+	//go:embed mng_pages/monitor.html
+	mngMonitorPageHTML string
 
 	//go:embed mng_pages/route.html
 	mngRoutePageHTML string

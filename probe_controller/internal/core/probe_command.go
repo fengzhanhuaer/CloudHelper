@@ -177,6 +177,7 @@ type probeLogsCommand struct {
 type probeNetworkMonitorCommand struct {
 	Type      string                          `json:"type"`
 	RequestID string                          `json:"request_id,omitempty"`
+	Protocol  string                          `json:"protocol,omitempty"`
 	Tasks     []probeNetworkMonitorTaskRecord `json:"tasks,omitempty"`
 	Targets   []string                        `json:"targets,omitempty"`
 	Count     int                             `json:"count,omitempty"`
@@ -221,6 +222,7 @@ type probeLogsResultMessage struct {
 
 type probeNetworkMonitorTargetResult struct {
 	Target       string  `json:"target"`
+	Protocol     string  `json:"protocol,omitempty"`
 	IPFamily     string  `json:"ip_family"`
 	Sent         int     `json:"sent"`
 	Received     int     `json:"received"`

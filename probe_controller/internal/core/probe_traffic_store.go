@@ -42,6 +42,8 @@ type probeTrafficRecord struct {
 
 type probeTrafficUsage struct {
 	Available    bool   `json:"available"`
+	TodayRXBytes uint64 `json:"today_rx_bytes"`
+	TodayTXBytes uint64 `json:"today_tx_bytes"`
 	TotalRXBytes uint64 `json:"total_rx_bytes"`
 	TotalTXBytes uint64 `json:"total_tx_bytes"`
 	MonthRXBytes uint64 `json:"month_rx_bytes"`
@@ -211,7 +213,9 @@ func loadProbeTrafficUsage(nodeID string, startDay int, now time.Time) (probeTra
 		return probeTrafficUsage{}, err
 	}
 	startDay = normalizeMonthlyTrafficStartDay(startDay)
-	periodStart := probeTrafficPeriodStart(now.UTC(), startDay)
+	nowUTC := now.UTC()
+	todayDate := nowUTC.Format("2006-01-02")
+	periodStart := probeTrafficPeriodStart(nowUTC, startDay)
 	usage := probeTrafficUsage{
 		Available:    record.Available,
 		TotalRXBytes: record.TotalRX,
@@ -221,6 +225,10 @@ func loadProbeTrafficUsage(nodeID string, startDay int, now time.Time) (probeTra
 		UpdatedAt:    strings.TrimSpace(record.LastSampleAt),
 	}
 	for _, bucket := range record.Daily {
+		if bucket.Date == todayDate {
+			usage.TodayRXBytes = saturatingTrafficAdd(usage.TodayRXBytes, bucket.RX)
+			usage.TodayTXBytes = saturatingTrafficAdd(usage.TodayTXBytes, bucket.TX)
+		}
 		if bucket.Date >= usage.PeriodStart {
 			usage.MonthRXBytes = saturatingTrafficAdd(usage.MonthRXBytes, bucket.RX)
 			usage.MonthTXBytes = saturatingTrafficAdd(usage.MonthTXBytes, bucket.TX)

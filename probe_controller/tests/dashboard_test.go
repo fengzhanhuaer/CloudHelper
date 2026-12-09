@@ -343,3 +343,56 @@ func TestDashboardPrefixedFaviconRoutesNoAuthRequired(t *testing.T) {
 		t.Fatalf("expected /dashboard/favicon.ico redirect to /dashboard/favicon.svg, got %q", got)
 	}
 }
+
+func TestDashboardMeshRouteRemoved(t *testing.T) {
+	mux := core.NewMux()
+	req := httptest.NewRequest(http.MethodGet, "/dashboard/mesh", nil)
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, req)
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("expected GET /dashboard/mesh 404, got %d", rr.Code)
+	}
+}
+
+func TestDashboardProbesExposeConnectionsRateAndProcesses(t *testing.T) {
+	core.ResetProbeRuntimeStoreForTest()
+	t.Cleanup(core.ResetProbeRuntimeStoreForTest)
+	restoreStore := core.SetProbeNodesAndNetworkMonitorTasksForTest(map[int]string{1: "probe-a"}, nil)
+	t.Cleanup(restoreStore)
+	tcp, udp, procs := 58, 14, 132
+	core.UpdateProbeRuntimeReportWithSystemTelemetryForTest("1", 4096, 2048, true, &tcp, &udp, &procs)
+	mux := core.NewMux()
+
+	req := httptest.NewRequest(http.MethodGet, "/dashboard/probes", nil)
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected GET /dashboard/probes 200, got %d", rr.Code)
+	}
+	var payload struct {
+		Items []struct {
+			System struct {
+				NetworkRateAvailable bool   `json:"network_rate_available"`
+				NetworkRXBytesPerSec uint64 `json:"network_rx_bytes_per_sec"`
+				NetworkTXBytesPerSec uint64 `json:"network_tx_bytes_per_sec"`
+				TCPConnections       *int   `json:"tcp_connections"`
+				UDPConnections       *int   `json:"udp_connections"`
+				ProcessCount         *int   `json:"process_count"`
+			} `json:"system"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("failed to parse /dashboard/probes response: %v", err)
+	}
+	if len(payload.Items) != 1 {
+		t.Fatalf("expected 1 probe item, got %d", len(payload.Items))
+	}
+	sys := payload.Items[0].System
+	if !sys.NetworkRateAvailable || sys.NetworkRXBytesPerSec != 4096 || sys.NetworkTXBytesPerSec != 2048 {
+		t.Fatalf("unexpected network rate: %+v", sys)
+	}
+	if sys.TCPConnections == nil || *sys.TCPConnections != 58 || sys.UDPConnections == nil || *sys.UDPConnections != 14 || sys.ProcessCount == nil || *sys.ProcessCount != 132 {
+		t.Fatalf("unexpected connection/process metrics: %+v", sys)
+	}
+}

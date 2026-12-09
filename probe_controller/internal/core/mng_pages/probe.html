@@ -120,6 +120,25 @@
     .mesh-latest-row.warn { color:#f2cc60; }
     .mesh-latest-row.bad { color:#ff7b72; }
     .mesh-latest-row.stale { opacity:.55; }
+    .proto-badge { display:inline-flex; align-items:center; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:700; letter-spacing:.03em; font-family:Consolas,monospace; border:1px solid transparent; text-transform:uppercase; }
+    .proto-badge.icmp { color:#7ee787; background:rgba(46,160,67,.14); border-color:rgba(46,160,67,.45); }
+    .proto-badge.tcp { color:#79c0ff; background:rgba(56,139,253,.14); border-color:rgba(56,139,253,.45); }
+    .proto-badge.udp { color:#f2cc60; background:rgba(210,153,34,.14); border-color:rgba(210,153,34,.45); }
+    .proto-badge.http { color:#d2a8ff; background:rgba(163,113,247,.16); border-color:rgba(163,113,247,.45); }
+    .net-col-head { display:flex; flex-direction:column; align-items:center; gap:3px; min-width:154px; max-width:196px; }
+    .net-col-title { display:flex; align-items:center; justify-content:center; gap:5px; font-weight:600; color:#e6edf3; max-width:100%; }
+    .net-col-title-text { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:128px; }
+    .net-col-addr { font-size:11px; color:#8b949e; max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .net-col-meta { font-size:10.5px; color:#6e7681; white-space:nowrap; }
+    .net-grid-chk { display:inline-flex; align-items:center; justify-content:center; gap:5px; padding:4px 10px; border-radius:7px; border:1px solid #30363d; background:#161b22; color:#8b949e; cursor:pointer; user-select:none; font-size:11.5px; transition:border-color .15s, background .15s, color .15s; }
+    .net-grid-chk:hover { border-color:#58a6ff; color:#e6edf3; }
+    .net-grid-chk.checked { border-color:rgba(46,160,67,.7); background:rgba(46,160,67,.16); color:#7ee787; }
+    .net-grid-chk.busy { opacity:.55; pointer-events:none; }
+    .net-grid-chk input { margin:0; cursor:pointer; }
+    .net-filter-bar { display:inline-flex; gap:4px; align-items:center; flex-wrap:wrap; }
+    .net-filter-btn { padding:4px 9px; font-size:12px; border-radius:6px; border:1px solid #30363d; background:#0d1117; color:#8b949e; cursor:pointer; }
+    .net-filter-btn.active { border-color:#58a6ff; background:rgba(31,111,235,.18); color:#79c0ff; }
+    .net-target-hint { font-size:11.5px; color:#8b949e; margin-top:2px; }
     @media (max-width:760px) {
       .wrap { width:100%; margin:0; padding:12px; }
       .topbar { align-items:flex-start; flex-direction:column; }
@@ -224,60 +243,21 @@
       </section>
 
       <section id="section-network" class="section">
-        <div class="row">
-          <input id="network-task-name" placeholder="测试任务名称" />
-          <span id="network-editing-hint" class="muted"></span>
+        <div class="mesh-toolbar">
+          <button id="btn-network-add-target" class="btn primary" type="button">+ 新增测试目标</button>
+          <button id="btn-network-cycle" class="btn" type="button">刷新网格与结果</button>
+          <div class="net-filter-bar" role="group" aria-label="按协议类型筛选目标">
+            <button class="net-filter-btn active" type="button" data-net-proto-filter="all">全部</button>
+            <button class="net-filter-btn" type="button" data-net-proto-filter="icmp">ICMP</button>
+            <button class="net-filter-btn" type="button" data-net-proto-filter="tcp">TCP Ping</button>
+            <button class="net-filter-btn" type="button" data-net-proto-filter="udp">UDP Ping</button>
+            <button class="net-filter-btn" type="button" data-net-proto-filter="http">HTTP Ping</button>
+          </div>
+          <a class="btn" href="/mng/monitor#network" style="text-decoration:none;">24h 探测结果面板 ↗</a>
+          <span class="mesh-note">横坐标为测试目标 · 纵坐标为探针 · 勾选即开启并立即下发</span>
         </div>
-        <div class="row">
-          <textarea id="network-targets" class="monitor-targets" placeholder="目标 IPv4 / IPv6，每行一个；也可用逗号或空格分隔"></textarea>
-        </div>
-        <div class="row">
-          <label class="muted" for="network-count">测试次数</label>
-          <input id="network-count" class="compact-input" type="number" min="1" max="10" value="4" />
-          <label class="muted" for="network-timeout">超时 ms</label>
-          <input id="network-timeout" class="compact-input" type="number" min="300" max="5000" value="1000" />
-          <label class="muted" for="network-cycle">测试周期 min</label>
-          <input id="network-cycle" class="compact-input" type="number" min="1" max="1440" value="10" />
-          <button id="btn-network-select-online" class="btn" type="button">选择在线探针</button>
-          <button id="btn-network-select-all" class="btn" type="button">全选探针</button>
-          <button id="btn-network-clear" class="btn" type="button">清空选择</button>
-          <button id="btn-network-run" class="btn primary" type="button">保存并下发任务</button>
-          <button id="btn-network-cancel-edit" class="btn" type="button" hidden>取消编辑</button>
-          <button id="btn-network-cycle" class="btn" type="button">刷新上报结果</button>
-        </div>
-        <div class="muted">探针</div>
-        <div id="network-probe-checks" class="probe-check-grid"></div>
-        <div id="network-summary" class="result-summary">任务保存后由探针按周期自主执行并上报。</div>
-        <h3>测试任务</h3>
-        <table>
-          <thead>
-            <tr>
-              <th>任务</th>
-              <th>探针</th>
-              <th>目标</th>
-              <th>参数</th>
-              <th>状态</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody id="network-task-body"></tbody>
-        </table>
-        <h3>上报结果</h3>
-        <table>
-          <thead>
-            <tr>
-              <th>任务</th>
-              <th>探针</th>
-              <th>目标</th>
-              <th>类型</th>
-              <th>发包/收包</th>
-              <th>丢包</th>
-              <th>延迟</th>
-              <th>状态</th>
-            </tr>
-          </thead>
-          <tbody id="network-result-body"></tbody>
-        </table>
+        <div id="network-summary" class="result-summary">正在加载网络测试网格...</div>
+        <div id="network-matrix-wrap" class="mesh-matrix-wrap"></div>
       </section>
 
       <section id="section-mesh" class="section">
@@ -445,6 +425,48 @@
     </div>
   </div>
 
+  <div id="network-target-modal" class="modal-backdrop" hidden>
+    <div class="modal">
+      <h3 id="net-target-modal-title">新增测试目标</h3>
+      <div class="form-grid">
+        <div class="form-field">
+          <label for="net-target-name">目标名称</label>
+          <input id="net-target-name" placeholder="例如：Cloudflare DNS / 谷歌连通性" />
+        </div>
+        <div class="form-field">
+          <label for="net-target-protocol">测试类型</label>
+          <select id="net-target-protocol">
+            <option value="icmp">ICMP Ping</option>
+            <option value="tcp">TCP Ping</option>
+            <option value="udp">UDP Ping</option>
+            <option value="http">HTTP Ping</option>
+          </select>
+        </div>
+        <div class="form-field full">
+          <label for="net-target-addr">目标 IP 或地址（单个目标）</label>
+          <input id="net-target-addr" class="mono" placeholder="例如：1.1.1.1 或 2606:4700::1111 或 example.com" />
+          <div id="net-target-hint" class="net-target-hint">ICMP 支持 IPv4、IPv6 或域名。</div>
+        </div>
+        <div class="form-field">
+          <label for="net-target-cycle">测试周期（分钟，1-1440）</label>
+          <input id="net-target-cycle" type="number" min="1" max="1440" value="10" />
+        </div>
+        <div class="form-field">
+          <label for="net-target-count">单轮次数（1-10）</label>
+          <input id="net-target-count" type="number" min="1" max="10" value="4" />
+        </div>
+        <div class="form-field">
+          <label for="net-target-timeout">超时（ms，300-5000）</label>
+          <input id="net-target-timeout" type="number" min="300" max="5000" value="1000" />
+        </div>
+      </div>
+      <div class="row" style="margin-top:12px; justify-content:flex-end;">
+        <button id="btn-net-target-cancel" class="btn" type="button">取消</button>
+        <button id="btn-net-target-save" class="btn primary" type="button">保存目标</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     const state = {
       activeTab: 'list',
@@ -468,8 +490,10 @@
       installCommandText: '',
       networkRunning: false,
       editingNetworkTaskID: '',
+      networkProtoFilter: 'all',
       networkTasks: [],
       networkResults: [],
+      networkPendingCells: new Set(),
       meshNodes: [],
       meshSelectedNodeIDs: new Set(),
       meshCycleSec: 900,
@@ -852,33 +876,10 @@
       return rt.online === true;
     }
 
-    function currentNetworkSelectedNodeIDs() {
-      return Array.from(document.querySelectorAll('input[data-network-node-id]:checked'))
-        .map((input) => String(input.getAttribute('data-network-node-id') || '').trim())
-        .filter(Boolean);
-    }
-
     function renderNetworkProbeChecks() {
-      const box = document.getElementById('network-probe-checks');
-      if (!box) return;
-      const selected = new Set(currentNetworkSelectedNodeIDs());
-      if (!state.nodes.length) {
-        box.innerHTML = '<div class="muted">暂无探针</div>';
-        return;
+      if (state.activeTab === 'network') {
+        renderNetworkMatrix();
       }
-      box.innerHTML = state.nodes.map((node) => {
-        const nodeID = String(node.node_no || '').trim();
-        const online = nodeRuntimeOnline(node.node_no);
-        const checked = selected.has(nodeID) ? 'checked' : '';
-        const disabled = state.networkRunning ? 'disabled' : '';
-        return `<div class="probe-check-item">
-          <label title="${escapeHTML(node.node_name || '')}">
-            <input type="checkbox" data-network-node-id="${escapeHTML(nodeID)}" ${checked} ${disabled} />
-            <span class="name">#${escapeHTML(node.node_no)} ${escapeHTML(node.node_name || '-')}</span>
-          </label>
-          <span class="pill ${online ? 'online' : 'offline'}">${online ? '在线' : '离线'}</span>
-        </div>`;
-      }).join('');
     }
 
     function renderNodes() {
@@ -963,6 +964,12 @@
         const diskPercent = formatPercent(metrics.disk_used_percent);
         const diskUsed = formatBytes(metrics.disk_used_bytes);
         const diskTotal = formatBytes(metrics.disk_total_bytes);
+        const netRateText = (online && metrics.network_rate_available)
+          ? `↓${formatBytes(metrics.network_rx_bytes_per_sec)}/s / ↑${formatBytes(metrics.network_tx_bytes_per_sec)}/s`
+          : '-';
+        const tcpText = (online && typeof metrics.tcp_connections === 'number' && metrics.tcp_connections >= 0) ? String(metrics.tcp_connections) : '-';
+        const udpText = (online && typeof metrics.udp_connections === 'number' && metrics.udp_connections >= 0) ? String(metrics.udp_connections) : '-';
+        const procText = (online && typeof metrics.process_count === 'number' && metrics.process_count >= 0) ? String(metrics.process_count) : '-';
         return `<tr>
           <td>${escapeHTML(item.node_no || '-')}</td>
           <td>${escapeHTML(item.node_name || '-')}</td>
@@ -981,6 +988,7 @@
             <div>内存：相对 ${memoryPercent} / 绝对 ${memoryUsed} / ${memoryTotal}</div>
             <div>Swap：相对 ${swapPercent} / 绝对 ${swapUsed} / ${swapTotal}</div>
             <div>磁盘：相对 ${diskPercent} / 绝对 ${diskUsed} / ${diskTotal}</div>
+            <div>速率：${escapeHTML(netRateText)} · 连接 TCP ${escapeHTML(tcpText)} / UDP ${escapeHTML(udpText)} · 进程 ${escapeHTML(procText)}</div>
           </td>
         </tr>`;
       }).join('');
@@ -1042,19 +1050,6 @@
       setStatus('日志读取完成', 'ok');
     }
 
-    function parseNetworkTargets() {
-      const raw = String(document.getElementById('network-targets').value || '');
-      const items = raw.split(/[\s,;，；]+/).map((item) => item.trim()).filter(Boolean);
-      const seen = new Set();
-      const out = [];
-      for (const item of items) {
-        if (seen.has(item)) continue;
-        seen.add(item);
-        out.push(item);
-      }
-      return out;
-    }
-
     function clampNumber(value, fallback, min, max) {
       let n = Number.parseInt(String(value || ''), 10);
       if (!Number.isFinite(n)) n = fallback;
@@ -1063,66 +1058,60 @@
       return n;
     }
 
-    function setNetworkRunning(running) {
-      state.networkRunning = running === true;
-      const runBtn = document.getElementById('btn-network-run');
-      if (runBtn) {
-        runBtn.disabled = state.networkRunning;
-        runBtn.textContent = state.networkRunning ? '保存中...' : (state.editingNetworkTaskID ? '保存修改并下发' : '保存并下发任务');
-      }
-      const cycleBtn = document.getElementById('btn-network-cycle');
-      if (cycleBtn) {
-        cycleBtn.disabled = state.networkRunning;
-      }
-      ['btn-network-select-online', 'btn-network-select-all', 'btn-network-clear'].forEach((id) => {
-        const el = document.getElementById(id);
-        if (el) el.disabled = state.networkRunning;
-      });
-      const cancelBtn = document.getElementById('btn-network-cancel-edit');
-      if (cancelBtn) cancelBtn.disabled = state.networkRunning;
-      renderNetworkProbeChecks();
+    function normalizeNetProtocol(raw) {
+      const p = String(raw || '').trim().toLowerCase();
+      if (p === 'tcp' || p === 'udp' || p === 'http') return p;
+      return 'icmp';
     }
 
-    function updateNetworkEditUI() {
-      const hint = document.getElementById('network-editing-hint');
-      const runBtn = document.getElementById('btn-network-run');
-      const cancelBtn = document.getElementById('btn-network-cancel-edit');
-      const editing = String(state.editingNetworkTaskID || '').trim();
-      if (hint) hint.textContent = editing ? `正在编辑：${editing}` : '';
-      if (runBtn && !state.networkRunning) runBtn.textContent = editing ? '保存修改并下发' : '保存并下发任务';
-      if (cancelBtn) cancelBtn.hidden = !editing;
+    function netProtocolLabel(proto) {
+      switch (normalizeNetProtocol(proto)) {
+        case 'tcp': return 'TCP';
+        case 'udp': return 'UDP';
+        case 'http': return 'HTTP';
+        default: return 'ICMP';
+      }
     }
 
-    function resetNetworkTaskForm() {
+    function updateNetTargetProtocolHint() {
+      const proto = normalizeNetProtocol(document.getElementById('net-target-protocol').value);
+      const addrInput = document.getElementById('net-target-addr');
+      const hint = document.getElementById('net-target-hint');
+      if (!addrInput || !hint) return;
+      if (proto === 'tcp') {
+        addrInput.placeholder = '例如：1.1.1.1:443 或 [2606:4700::1111]:443 或 example.com:443';
+        hint.textContent = 'TCP Ping 格式为 host:port（IPv6 需用中括号，如 [::1]:443）。';
+      } else if (proto === 'udp') {
+        addrInput.placeholder = '例如：1.1.1.1:53 或 time.cloudflare.com:123';
+        hint.textContent = 'UDP Ping 格式为 host:port（53 端口自动发送 DNS 查询，123 端口发送 NTP 探测）。';
+      } else if (proto === 'http') {
+        addrInput.placeholder = '例如：https://www.google.com/generate_204 或 http://example.com';
+        hint.textContent = 'HTTP Ping 支持 http:// 或 https:// 地址（未写协议默认补全 https://）。';
+      } else {
+        addrInput.placeholder = '例如：1.1.1.1 或 2606:4700::1111 或 example.com';
+        hint.textContent = 'ICMP Ping 支持 IPv4、IPv6 或域名。';
+      }
+    }
+
+    function openNetworkTargetModal(task) {
+      const editing = Boolean(task && task.id);
+      state.editingNetworkTaskID = editing ? String(task.id).trim() : '';
+      document.getElementById('net-target-modal-title').textContent = editing ? '编辑测试目标' : '新增测试目标';
+      document.getElementById('net-target-name').value = editing ? String(task.name || '').trim() : '';
+      document.getElementById('net-target-protocol').value = editing ? normalizeNetProtocol(task.protocol) : 'icmp';
+      const firstTarget = editing && Array.isArray(task.targets) && task.targets.length ? String(task.targets[0] || '').trim() : '';
+      document.getElementById('net-target-addr').value = firstTarget;
+      document.getElementById('net-target-cycle').value = editing ? String(Math.max(1, Math.round(Number(task.cycle_sec || 600) / 60))) : '10';
+      document.getElementById('net-target-count').value = editing ? String(task.count || 4) : '4';
+      document.getElementById('net-target-timeout').value = editing ? String(task.timeout_ms || 1000) : '1000';
+      updateNetTargetProtocolHint();
+      document.getElementById('network-target-modal').removeAttribute('hidden');
+      document.getElementById('net-target-name').focus();
+    }
+
+    function closeNetworkTargetModal() {
       state.editingNetworkTaskID = '';
-      document.getElementById('network-task-name').value = '';
-      document.getElementById('network-targets').value = '';
-      document.getElementById('network-count').value = '4';
-      document.getElementById('network-timeout').value = '1000';
-      document.getElementById('network-cycle').value = '10';
-      selectNetworkNodes('none');
-      updateNetworkEditUI();
-    }
-
-    function selectNetworkNodes(mode) {
-      const box = document.getElementById('network-probe-checks');
-      if (!box) return;
-      box.querySelectorAll('input[data-network-node-id]').forEach((input) => {
-        const nodeID = String(input.getAttribute('data-network-node-id') || '');
-        const nodeNo = Number(nodeID);
-        input.checked = mode === 'all' || (mode === 'online' && nodeRuntimeOnline(nodeNo));
-        if (mode === 'none') input.checked = false;
-      });
-    }
-
-    function formatLatencyResult(item) {
-      if (!item || Number(item.received) <= 0) return '-';
-      const avg = Number(item.latency_avg_ms);
-      const min = Number(item.latency_min_ms);
-      const max = Number(item.latency_max_ms);
-      const avgText = Number.isFinite(avg) ? `${avg.toFixed(2)} ms` : '-';
-      const rangeText = Number.isFinite(min) && Number.isFinite(max) ? `(${min.toFixed(2)} / ${max.toFixed(2)})` : '';
-      return `${avgText} ${rangeText}`.trim();
+      document.getElementById('network-target-modal').setAttribute('hidden', 'hidden');
     }
 
     function networkResultTimeMs(report) {
@@ -1132,166 +1121,302 @@
       return Number.isFinite(ms) ? ms : 0;
     }
 
-    function networkResultProbeTaskKey(report) {
-      const nodeNo = Number(report && report.node_no);
-      let probeKey = '';
-      if (Number.isFinite(nodeNo) && nodeNo > 0) probeKey = `no:${Math.trunc(nodeNo)}`;
-      const nodeID = String((report && report.node_id) || '').trim();
-      if (!probeKey && nodeID) probeKey = `id:${nodeID}`;
-      const nodeName = String((report && report.node_name) || '').trim();
-      if (!probeKey && nodeName) probeKey = `name:${nodeName}`;
-      const taskID = String((report && report.task_id) || '').trim();
-      const taskName = String((report && report.task_name) || '').trim();
-      const taskKey = taskID ? `task:${taskID}` : (taskName ? `task-name:${taskName}` : 'task:-');
-      return probeKey ? `${probeKey}|${taskKey}` : '';
-    }
-
-    function latestNetworkResultsByProbeTask(items) {
-      const latest = new Map();
-      for (let index = 0; index < items.length; index += 1) {
-        const report = items[index] || {};
-        const key = networkResultProbeTaskKey(report) || `row:${index}`;
-        const current = latest.get(key);
-        const candidateMs = networkResultTimeMs(report);
-        const currentMs = current ? networkResultTimeMs(current.report) : -1;
-        if (!current || candidateMs > currentMs || (candidateMs === currentMs && index < current.index)) {
-          latest.set(key, { report, index });
-        }
-      }
-      return Array.from(latest.values())
-        .sort((a, b) => {
-          const delta = networkResultTimeMs(b.report) - networkResultTimeMs(a.report);
-          return delta !== 0 ? delta : a.index - b.index;
-        })
-        .map((entry) => entry.report);
-    }
-
-    function renderNetworkResults() {
-      const body = document.getElementById('network-result-body');
-      const summary = document.getElementById('network-summary');
+    function buildNetworkLatestCellMap() {
+      const map = new Map();
       const rawItems = Array.isArray(state.networkResults) ? state.networkResults : [];
-      const items = latestNetworkResultsByProbeTask(rawItems);
-      if (summary) {
-        summary.textContent = `任务 ${state.networkTasks.length} 个，最新探针任务结果 ${items.length} 条。`;
-      }
-      if (!body) return;
-      if (!items.length) {
-        body.innerHTML = '<tr><td colspan="8" class="muted">暂无上报结果</td></tr>';
-        return;
-      }
-      const taskNameByID = new Map((Array.isArray(state.networkTasks) ? state.networkTasks : []).map((task) => {
-        return [String(task.id || '').trim(), String(task.name || '').trim()];
-      }));
-      const rows = [];
-      for (const report of items) {
-        const nodeLabel = escapeHTML(`#${report.node_no || report.node_id || '-'} ${report.node_name || ''}`.trim());
+      for (const report of rawItems) {
+        if (!report) continue;
+        const nodeID = String(report.node_id || report.node_no || '').trim();
         const taskID = String(report.task_id || '').trim();
-        const taskName = String(report.task_name || '').trim() || taskNameByID.get(taskID) || taskID || '-';
-        const taskLabel = `${escapeHTML(taskName)}<br><span class="muted mono">${escapeHTML(taskID || '-')}</span>`;
-        const results = Array.isArray(report.results) ? report.results : [];
-        if (results.length === 0) {
-          rows.push(`<tr>
-            <td>${taskLabel}</td>
-            <td>${nodeLabel}</td>
-            <td>-</td>
-            <td>-</td>
-            <td>-</td>
-            <td>-</td>
-            <td>-</td>
-            <td class="text-err">${escapeHTML(report.error || '上报失败')}<br><span class="muted">${escapeHTML(formatTime(report.timestamp))}</span></td>
-          </tr>`);
-          continue;
-        }
-        for (const result of results) {
-          const loss = Number(result.loss_percent);
-          const lossText = Number.isFinite(loss) ? `${loss.toFixed(2)}%` : '-';
-          const ok = !result.error && Number(result.received) > 0;
-          rows.push(`<tr>
-            <td>${taskLabel}</td>
-            <td>${nodeLabel}</td>
-            <td class="mono">${escapeHTML(result.target || '-')}</td>
-            <td>${escapeHTML(result.ip_family || '-')}</td>
-            <td>${escapeHTML(result.sent || 0)} / ${escapeHTML(result.received || 0)}</td>
-            <td>${escapeHTML(lossText)}</td>
-            <td>${escapeHTML(formatLatencyResult(result))}</td>
-            <td class="${ok ? 'text-ok' : 'text-warn'}">${escapeHTML(ok ? 'ok' : (result.error || '全部丢包'))}<br><span class="muted">${escapeHTML(formatTime(report.timestamp))}</span></td>
-          </tr>`);
+        if (!nodeID || !taskID) continue;
+        const key = `${nodeID}|${taskID}`;
+        const prev = map.get(key);
+        if (!prev || networkResultTimeMs(report) >= networkResultTimeMs(prev)) {
+          map.set(key, report);
         }
       }
-      body.innerHTML = rows.join('');
+      return map;
     }
 
-    function renderNetworkTasks() {
-      const body = document.getElementById('network-task-body');
-      if (!body) return;
-      const tasks = Array.isArray(state.networkTasks) ? state.networkTasks : [];
+    function summarizeNetworkCellLatest(report) {
+      if (!report) return null;
+      const results = Array.isArray(report.results) ? report.results : [];
+      if (!results.length) {
+        return {
+          cls: 'bad',
+          text: report.error ? '失败' : '无数据',
+          title: `${report.error || '暂无探测样本'}\n时间: ${formatTime(report.timestamp)}`,
+        };
+      }
+      let latSum = 0;
+      let latCnt = 0;
+      let lossSum = 0;
+      let lossCnt = 0;
+      let firstErr = '';
+      for (const item of results) {
+        if (item.error && !firstErr) firstErr = String(item.error);
+        const rec = Number(item.received || 0);
+        const lat = Number(item.latency_avg_ms);
+        const loss = Number(item.loss_percent);
+        if (rec > 0 && Number.isFinite(lat) && lat >= 0) {
+          latSum += lat;
+          latCnt += 1;
+        }
+        if (Number.isFinite(loss) && loss >= 0) {
+          lossSum += loss;
+          lossCnt += 1;
+        }
+      }
+      const avgLoss = lossCnt > 0 ? lossSum / lossCnt : 100;
+      const avgLat = latCnt > 0 ? latSum / latCnt : null;
+      const timeStr = formatTime(report.timestamp);
+      if (avgLat == null) {
+        return {
+          cls: 'bad',
+          text: `超时 · ${avgLoss.toFixed(0)}%`,
+          title: `${firstErr || '全部超时'}\n丢包: ${avgLoss.toFixed(1)}%\n时间: ${timeStr}`,
+        };
+      }
+      const cls = avgLoss >= 20 ? 'bad' : (avgLoss > 0 ? 'warn' : 'ok');
+      const latStr = avgLat >= 100 ? `${avgLat.toFixed(0)}ms` : `${avgLat.toFixed(1)}ms`;
+      return {
+        cls,
+        text: `${latStr} · ${avgLoss.toFixed(0)}%`,
+        title: `延迟: ${avgLat.toFixed(2)} ms\n丢包: ${avgLoss.toFixed(1)}%\n时间: ${timeStr}`,
+      };
+    }
+
+    function renderNetworkMatrix() {
+      const wrap = document.getElementById('network-matrix-wrap');
+      const summary = document.getElementById('network-summary');
+      const allTasks = Array.isArray(state.networkTasks) ? state.networkTasks : [];
+      const protoFilter = state.networkProtoFilter || 'all';
+      const tasks = allTasks.filter((t) => protoFilter === 'all' || normalizeNetProtocol(t.protocol) === protoFilter);
+      const nodes = Array.isArray(state.nodes) ? state.nodes.slice().sort((a, b) => Number(a.node_no || 0) - Number(b.node_no || 0)) : [];
+
+      let enabledPairs = 0;
+      const nodeIDSet = new Set(nodes.map((n) => String(n.node_no || '').trim()).filter(Boolean));
+      for (const task of allTasks) {
+        if (!task.enabled) continue;
+        const assigned = Array.isArray(task.node_ids) ? task.node_ids : [];
+        for (const id of assigned) {
+          if (nodeIDSet.has(String(id || '').trim())) enabledPairs += 1;
+        }
+      }
+      if (summary) {
+        summary.textContent = `测试目标 ${allTasks.length} 个（当前筛选 ${tasks.length} 个） · 探针 ${nodes.length} 个 · 已开启探测 ${enabledPairs} 项`;
+      }
+      if (!wrap) return;
+
       if (!tasks.length) {
-        body.innerHTML = '<tr><td colspan="6" class="muted">暂无测试任务</td></tr>';
+        wrap.innerHTML = `<div style="padding:20px;text-align:center;" class="muted">${allTasks.length ? '当前协议筛选下暂无测试目标' : '暂未配置测试目标，点击上方「+ 新增测试目标」创建 ICMP / TCP / UDP / HTTP 目标'}</div>`;
         return;
       }
-      body.innerHTML = tasks.map((task) => {
-        const nodeText = Array.isArray(task.node_ids) ? task.node_ids.join(', ') : '-';
-        const targetText = Array.isArray(task.targets) ? task.targets.map(escapeHTML).join('<br>') : '-';
-        const taskName = String(task.name || '').trim() || task.id || '-';
-        const cycleMin = Math.max(1, Math.round(Number(task.cycle_sec || 0) / 60));
+      if (!nodes.length) {
+        wrap.innerHTML = '<div style="padding:20px;text-align:center;" class="muted">暂无活跃探针，请先在「探针列表」中创建探针</div>';
+        return;
+      }
+
+      const latestMap = buildNetworkLatestCellMap();
+      const theadCols = tasks.map((task) => {
+        const taskID = String(task.id || '').trim();
+        const proto = normalizeNetProtocol(task.protocol);
+        const name = String(task.name || '').trim() || taskID;
+        const addr = Array.isArray(task.targets) && task.targets.length ? task.targets.join(', ') : '-';
+        const cycleMin = Math.max(1, Math.round(Number(task.cycle_sec || 600) / 60));
+        const encID = encodeURIComponent(taskID);
+        return `<th>
+          <div class="net-col-head">
+            <div class="net-col-title" title="${escapeHTML(name)}">
+              <span class="proto-badge ${proto}">${netProtocolLabel(proto)}</span>
+              <span class="net-col-title-text">${escapeHTML(name)}</span>
+            </div>
+            <div class="net-col-addr mono" title="${escapeHTML(addr)}">${escapeHTML(addr)}</div>
+            <div class="net-col-meta mono">周期 ${cycleMin}m · ${Number(task.count || 4)}次 · ${Number(task.timeout_ms || 1000)}ms</div>
+            <div class="mesh-axis-ops">
+              <button class="mesh-mini-btn" type="button" data-action="network-col-toggle" data-task-id="${encID}" data-enabled="1" title="勾选该目标下的全部探针">全选</button>
+              <button class="mesh-mini-btn" type="button" data-action="network-col-toggle" data-task-id="${encID}" data-enabled="0" title="取消该目标下的全部探针">清空</button>
+              <button class="mesh-mini-btn" type="button" data-action="network-edit" data-task-id="${encID}" title="编辑测试目标">编辑</button>
+              <button class="mesh-mini-btn" type="button" data-action="network-delete" data-task-id="${encID}" title="删除测试目标" style="color:#ff7b72;">删</button>
+            </div>
+          </div>
+        </th>`;
+      }).join('');
+
+      const tbodyRows = nodes.map((node) => {
+        const nodeID = String(node.node_no || '').trim();
+        const nodeName = String(node.node_name || `#${node.node_no}`).trim();
+        const online = nodeRuntimeOnline(node.node_no);
+        const cells = tasks.map((task) => {
+          const taskID = String(task.id || '').trim();
+          const assignedSet = new Set((Array.isArray(task.node_ids) ? task.node_ids : []).map((x) => String(x || '').trim()));
+          const checked = Boolean(task.enabled) && assignedSet.has(nodeID);
+          const cellKey = `${nodeID}|${taskID}`;
+          const busy = state.networkPendingCells.has(cellKey);
+          const latest = checked ? summarizeNetworkCellLatest(latestMap.get(cellKey)) : null;
+          const latestHTML = checked
+            ? (latest
+              ? `<div class="mesh-latest"><div class="mesh-latest-row ${latest.cls}" title="${escapeHTML(latest.title)}">${escapeHTML(latest.text)}</div></div>`
+              : `<div class="mesh-latest"><div class="mesh-latest-row">待上报</div></div>`)
+            : '';
+          return `<td class="mesh-cell${checked ? ' active-link' : ''}">
+            <label class="net-grid-chk${checked ? ' checked' : ''}${busy ? ' busy' : ''}" title="勾选即开启并下发，取消即停止">
+              <input type="checkbox" data-net-grid-cell="1" data-node-id="${escapeHTML(nodeID)}" data-task-id="${escapeHTML(taskID)}" ${checked ? 'checked' : ''} ${busy ? 'disabled' : ''} />
+              <span>${checked ? '已启' : '关闭'}</span>
+            </label>
+            ${latestHTML}
+          </td>`;
+        }).join('');
+
         return `<tr>
-          <td>${escapeHTML(taskName)}<br><span class="muted mono">${escapeHTML(task.id || '-')}</span></td>
-          <td>${escapeHTML(nodeText)}</td>
-          <td class="mono">${targetText}</td>
-          <td>次数 ${escapeHTML(task.count || '-')} / 超时 ${escapeHTML(task.timeout_ms || '-')}ms / 周期 ${escapeHTML(cycleMin)}min</td>
-          <td><span class="pill ${task.enabled ? 'online' : 'offline'}">${task.enabled ? '启用' : '停用'}</span></td>
-          <td>
-            <button class="btn" type="button" data-action="network-edit" data-task-id="${encodeURIComponent(task.id || '')}">编辑</button>
-            <button class="btn" type="button" data-action="network-toggle" data-task-id="${encodeURIComponent(task.id || '')}" data-enabled="${task.enabled ? '0' : '1'}">${task.enabled ? '停用' : '启用'}</button>
-            <button class="btn warn" type="button" data-action="network-delete" data-task-id="${encodeURIComponent(task.id || '')}">删除</button>
-          </td>
+          <th class="mesh-row-head">
+            <div class="mesh-node-title" title="#${escapeHTML(nodeID)} ${escapeHTML(nodeName)}">
+              <span class="mesh-dot${online ? ' online' : ''}"></span>
+              <span>#${escapeHTML(nodeID)} ${escapeHTML(nodeName)}</span>
+            </div>
+            <div class="mesh-axis-ops">
+              <button class="mesh-mini-btn" type="button" data-action="network-row-toggle" data-node-id="${escapeHTML(nodeID)}" data-enabled="1" title="勾选该探针的全部当前目标">全选</button>
+              <button class="mesh-mini-btn" type="button" data-action="network-row-toggle" data-node-id="${escapeHTML(nodeID)}" data-enabled="0" title="清空该探针的全部当前目标">清空</button>
+            </div>
+          </th>
+          ${cells}
         </tr>`;
       }).join('');
+
+      wrap.innerHTML = `<table class="mesh-matrix">
+        <thead><tr><th class="mesh-corner">探针 ↓ \\ 测试目标 →</th>${theadCols}</tr></thead>
+        <tbody>${tbodyRows}</tbody>
+      </table>`;
+
+      wrap.querySelectorAll('input[data-net-grid-cell]').forEach((input) => {
+        input.addEventListener('change', () => {
+          const nodeID = String(input.getAttribute('data-node-id') || '').trim();
+          const taskID = String(input.getAttribute('data-task-id') || '').trim();
+          const enabled = input.checked === true;
+          toggleNetworkGridCell(taskID, nodeID, enabled).catch((err) => {
+            setStatus(`更新探测开关失败：${err.message || err}`, 'err');
+            renderNetworkMatrix();
+          });
+        });
+      });
+    }
+
+    async function toggleNetworkGridCell(taskID, nodeID, enabled) {
+      const cellKey = `${nodeID}|${taskID}`;
+      if (state.networkPendingCells.has(cellKey)) return;
+      state.networkPendingCells.add(cellKey);
+      renderNetworkMatrix();
+      try {
+        const payload = await requestJSON('/mng/api/probe/network-monitor/task/toggle-nodes', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ task_id: taskID, node_id: nodeID, enabled }),
+        });
+        if (payload && payload.task) {
+          const idx = state.networkTasks.findIndex((t) => String(t.id || '').trim() === taskID);
+          if (idx >= 0) state.networkTasks[idx] = payload.task;
+        }
+        setStatus(`探针 #${nodeID} 已${enabled ? '开启' : '关闭'}探测并立即下发`, 'ok');
+      } finally {
+        state.networkPendingCells.delete(cellKey);
+        renderNetworkMatrix();
+      }
+    }
+
+    async function toggleNetworkColumn(taskID, enabled) {
+      const nodeIDs = (Array.isArray(state.nodes) ? state.nodes : []).map((n) => String(n.node_no || '').trim()).filter(Boolean);
+      if (!nodeIDs.length) return;
+      const payload = await requestJSON('/mng/api/probe/network-monitor/task/toggle-nodes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ task_id: taskID, node_ids: nodeIDs, enabled }),
+      });
+      if (payload && payload.task) {
+        const idx = state.networkTasks.findIndex((t) => String(t.id || '').trim() === taskID);
+        if (idx >= 0) state.networkTasks[idx] = payload.task;
+      }
+      renderNetworkMatrix();
+      setStatus(`已${enabled ? '全选' : '清空'}该测试目标的全部探针并下发`, 'ok');
+    }
+
+    async function toggleNetworkRow(nodeID, enabled) {
+      const protoFilter = state.networkProtoFilter || 'all';
+      const targets = (Array.isArray(state.networkTasks) ? state.networkTasks : []).filter(
+        (t) => protoFilter === 'all' || normalizeNetProtocol(t.protocol) === protoFilter
+      );
+      if (!targets.length) return;
+      for (const task of targets) {
+        const taskID = String(task.id || '').trim();
+        const assigned = new Set((Array.isArray(task.node_ids) ? task.node_ids : []).map((x) => String(x || '').trim()));
+        const currentlyOn = Boolean(task.enabled) && assigned.has(nodeID);
+        if (currentlyOn === enabled) continue;
+        const payload = await requestJSON('/mng/api/probe/network-monitor/task/toggle-nodes', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ task_id: taskID, node_id: nodeID, enabled }),
+        });
+        if (payload && payload.task) {
+          const idx = state.networkTasks.findIndex((t) => String(t.id || '').trim() === taskID);
+          if (idx >= 0) state.networkTasks[idx] = payload.task;
+        }
+      }
+      renderNetworkMatrix();
+      setStatus(`已${enabled ? '全选' : '清空'}探针 #${nodeID} 的当前筛选目标并下发`, 'ok');
     }
 
     async function refreshNetworkMonitor(silent) {
-      const tasksPayload = await requestJSON('/mng/api/probe/network-monitor/tasks');
-      const resultsPayload = await requestJSON('/mng/api/probe/network-monitor/results?latest=1');
+      const [tasksPayload, resultsPayload] = await Promise.all([
+        requestJSON('/mng/api/probe/network-monitor/tasks'),
+        requestJSON('/mng/api/probe/network-monitor/results?latest=1'),
+      ]);
       state.networkTasks = Array.isArray(tasksPayload.items) ? tasksPayload.items : [];
       state.networkResults = Array.isArray(resultsPayload.items) ? resultsPayload.items : [];
-      renderNetworkTasks();
-      renderNetworkResults();
-      if (!silent) setStatus('网络测试任务和上报结果已刷新', 'ok');
+      renderNetworkMatrix();
+      if (!silent) setStatus('网络测试网格与最新结果已刷新', 'ok');
     }
 
-    async function saveNetworkMonitorTask() {
+    async function saveNetworkTargetModal() {
       if (state.networkRunning) return;
       const taskID = String(state.editingNetworkTaskID || '').trim();
-      const name = String(document.getElementById('network-task-name').value || '').trim();
-      const nodeIDs = currentNetworkSelectedNodeIDs();
-      const targets = parseNetworkTargets();
-      const count = clampNumber(document.getElementById('network-count').value, 4, 1, 10);
-      const timeoutMS = clampNumber(document.getElementById('network-timeout').value, 1000, 300, 5000);
-      const cycleMin = clampNumber(document.getElementById('network-cycle').value, 10, 1, 1440);
-      const cycleSec = cycleMin * 60;
-      document.getElementById('network-count').value = String(count);
-      document.getElementById('network-timeout').value = String(timeoutMS);
-      document.getElementById('network-cycle').value = String(cycleMin);
-      if (!targets.length) {
-        setStatus('请配置至少一个目标 IPv4 或 IPv6', 'warn');
+      const name = String(document.getElementById('net-target-name').value || '').trim();
+      const protocol = normalizeNetProtocol(document.getElementById('net-target-protocol').value);
+      const target = String(document.getElementById('net-target-addr').value || '').trim();
+      const cycleMin = clampNumber(document.getElementById('net-target-cycle').value, 10, 1, 1440);
+      const count = clampNumber(document.getElementById('net-target-count').value, 4, 1, 10);
+      const timeoutMS = clampNumber(document.getElementById('net-target-timeout').value, 1000, 300, 5000);
+      if (!target) {
+        setStatus('请输入单个目标 IP 或地址', 'warn');
         return;
       }
-      if (!nodeIDs.length) {
-        setStatus('请至少勾选一个探针', 'warn');
-        return;
+      const body = {
+        id: taskID,
+        name: name || target,
+        protocol,
+        target,
+        targets: [target],
+        count,
+        timeout_ms: timeoutMS,
+        cycle_sec: cycleMin * 60,
+        enabled: true,
+      };
+      if (!taskID) {
+        body.node_ids = [];
       }
-      setNetworkRunning(true);
+      state.networkRunning = true;
+      const saveBtn = document.getElementById('btn-net-target-save');
+      if (saveBtn) saveBtn.disabled = true;
       try {
         await requestJSON('/mng/api/probe/network-monitor/task/upsert', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: taskID, name, node_ids: nodeIDs, targets, count, timeout_ms: timeoutMS, cycle_sec: cycleSec, enabled: true }),
+          body: JSON.stringify(body),
         });
+        closeNetworkTargetModal();
         await refreshNetworkMonitor(true);
-        resetNetworkTaskForm();
-        setStatus('网络测试任务已保存并下发给探针', 'ok');
+        setStatus(taskID ? '测试目标已修改并同步下发' : '测试目标已创建，请在网格中勾选探针开启', 'ok');
       } finally {
-        setNetworkRunning(false);
+        state.networkRunning = false;
+        if (saveBtn) saveBtn.disabled = false;
       }
     }
 
@@ -1299,44 +1424,23 @@
       const cleanID = String(taskID || '').trim();
       const task = state.networkTasks.find((item) => String(item.id || '').trim() === cleanID);
       if (!task) {
-        setStatus(`未找到网络测试任务：${cleanID}`, 'warn');
+        setStatus(`未找到测试目标：${cleanID}`, 'warn');
         return;
       }
-      state.editingNetworkTaskID = cleanID;
-      document.getElementById('network-task-name').value = String(task.name || '').trim();
-      document.getElementById('network-targets').value = Array.isArray(task.targets) ? task.targets.join('\n') : '';
-      document.getElementById('network-count').value = String(task.count || 4);
-      document.getElementById('network-timeout').value = String(task.timeout_ms || 1000);
-      document.getElementById('network-cycle').value = String(Math.max(1, Math.round(Number(task.cycle_sec || 600) / 60)));
-      renderNetworkProbeChecks();
-      const selected = new Set(Array.isArray(task.node_ids) ? task.node_ids.map((id) => String(id || '').trim()) : []);
-      document.querySelectorAll('input[data-network-node-id]').forEach((input) => {
-        input.checked = selected.has(String(input.getAttribute('data-network-node-id') || '').trim());
-      });
-      updateNetworkEditUI();
-      setStatus(`已载入网络测试任务：${task.name || task.id || cleanID}`, 'ok');
-    }
-
-    async function setNetworkTaskEnabled(taskID, enabled) {
-      await requestJSON('/mng/api/probe/network-monitor/task/enabled', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: taskID, enabled }),
-      });
-      await refreshNetworkMonitor(true);
-      setStatus(enabled ? '网络测试任务已启用并下发' : '网络测试任务已停用并下发', 'ok');
+      openNetworkTargetModal(task);
     }
 
     async function deleteNetworkTask(taskID) {
-      if (!confirm(`确认删除网络测试任务：${taskID} ?`)) return;
+      const task = state.networkTasks.find((item) => String(item.id || '').trim() === String(taskID || '').trim());
+      const label = (task && task.name) ? `${task.name} (${(task.targets || [])[0] || taskID})` : taskID;
+      if (!confirm(`确认删除测试目标：${label} ?`)) return;
       await requestJSON('/mng/api/probe/network-monitor/task/delete', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: taskID }),
       });
       await refreshNetworkMonitor(true);
-      if (state.editingNetworkTaskID === taskID) resetNetworkTaskForm();
-      setStatus('网络测试任务已删除并下发', 'ok');
+      setStatus('测试目标已删除并下发更新', 'ok');
     }
 
     function updateShellPlatform() {
@@ -2240,12 +2344,21 @@
     document.getElementById('btn-refresh-nodes').addEventListener('click', () => { refreshNodes(false, true).catch((err) => setStatus(`刷新失败：${err.message || err}`, 'err')); });
     document.getElementById('btn-upgrade-all').addEventListener('click', () => { upgradeAllNodes().catch((err) => setStatus(`一键升级失败：${err.message || err}`, 'err')); });
     document.getElementById('btn-refresh-status').addEventListener('click', () => { refreshStatus(false, true).catch((err) => setStatus(`状态刷新失败：${err.message || err}`, 'err')); });
-    document.getElementById('btn-network-select-online').addEventListener('click', () => { selectNetworkNodes('online'); });
-    document.getElementById('btn-network-select-all').addEventListener('click', () => { selectNetworkNodes('all'); });
-    document.getElementById('btn-network-clear').addEventListener('click', () => { selectNetworkNodes('none'); });
-    document.getElementById('btn-network-run').addEventListener('click', () => { saveNetworkMonitorTask().catch((err) => setStatus(`网络测试任务保存失败：${err.message || err}`, 'err')); });
-    document.getElementById('btn-network-cancel-edit').addEventListener('click', () => { resetNetworkTaskForm(); setStatus('已取消编辑网络测试任务', 'ok'); });
+    document.getElementById('btn-network-add-target').addEventListener('click', () => { openNetworkTargetModal(null); });
     document.getElementById('btn-network-cycle').addEventListener('click', () => { refreshNetworkMonitor(false).catch((err) => setStatus(`网络测试刷新失败：${err.message || err}`, 'err')); });
+    document.getElementById('net-target-protocol').addEventListener('change', updateNetTargetProtocolHint);
+    document.getElementById('btn-net-target-cancel').addEventListener('click', closeNetworkTargetModal);
+    document.getElementById('btn-net-target-save').addEventListener('click', () => { saveNetworkTargetModal().catch((err) => setStatus(`保存测试目标失败：${err.message || err}`, 'err')); });
+    document.getElementById('network-target-modal').addEventListener('click', (event) => {
+      if (event.target === event.currentTarget) closeNetworkTargetModal();
+    });
+    document.querySelectorAll('[data-net-proto-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.networkProtoFilter = String(btn.getAttribute('data-net-proto-filter') || 'all');
+        document.querySelectorAll('[data-net-proto-filter]').forEach((b) => b.classList.toggle('active', b === btn));
+        renderNetworkMatrix();
+      });
+    });
     document.getElementById('mesh-cycle-min').addEventListener('input', () => {
       const minutes = Math.max(1, Math.min(1440, parseInt(document.getElementById('mesh-cycle-min').value, 10) || 15));
       state.meshCycleSec = minutes * 60;
@@ -2379,18 +2492,26 @@
         if (taskID) editNetworkTask(taskID);
         return;
       }
-      if (action === 'network-toggle') {
+      if (action === 'network-col-toggle') {
         const taskID = decodeURIComponent(String(button.getAttribute('data-task-id') || ''));
         const enabled = String(button.getAttribute('data-enabled') || '') === '1';
         if (taskID) {
-          void setNetworkTaskEnabled(taskID, enabled).catch((err) => setStatus(`网络测试任务更新失败：${err.message || err}`, 'err'));
+          void toggleNetworkColumn(taskID, enabled).catch((err) => setStatus(`批量更新目标失败：${err.message || err}`, 'err'));
+        }
+        return;
+      }
+      if (action === 'network-row-toggle') {
+        const nodeID = String(button.getAttribute('data-node-id') || '').trim();
+        const enabled = String(button.getAttribute('data-enabled') || '') === '1';
+        if (nodeID) {
+          void toggleNetworkRow(nodeID, enabled).catch((err) => setStatus(`批量更新探针目标失败：${err.message || err}`, 'err'));
         }
         return;
       }
       if (action === 'network-delete') {
         const taskID = decodeURIComponent(String(button.getAttribute('data-task-id') || ''));
         if (taskID) {
-          void deleteNetworkTask(taskID).catch((err) => setStatus(`网络测试任务删除失败：${err.message || err}`, 'err'));
+          void deleteNetworkTask(taskID).catch((err) => setStatus(`测试目标删除失败：${err.message || err}`, 'err'));
         }
         return;
       }
@@ -2410,6 +2531,10 @@
         const ok = await ensureSession();
         if (!ok) return;
         await refreshNodes(true, true);
+        const hashTab = String(location.hash || '').replace(/^#/, '').trim();
+        if (['list', 'status', 'network', 'mesh', 'logs', 'shell'].includes(hashTab)) {
+          switchTab(hashTab);
+        }
         setStatus('探针管理页面已就绪', 'ok');
       } catch (err) {
         setStatus(`初始化失败：${err && err.message ? err.message : err}`, 'err');

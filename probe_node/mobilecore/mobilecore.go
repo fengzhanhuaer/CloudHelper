@@ -56,19 +56,25 @@ type coreManager struct {
 }
 
 type systemStatus struct {
-	CPUPercent        float64 `json:"cpu_percent"`
-	MemoryTotalBytes  uint64  `json:"memory_total_bytes"`
-	MemoryUsedBytes   uint64  `json:"memory_used_bytes"`
-	MemoryUsedPercent float64 `json:"memory_used_percent"`
-	SwapTotalBytes    uint64  `json:"swap_total_bytes"`
-	SwapUsedBytes     uint64  `json:"swap_used_bytes"`
-	SwapUsedPercent   float64 `json:"swap_used_percent"`
-	DiskTotalBytes    uint64  `json:"disk_total_bytes"`
-	DiskUsedBytes     uint64  `json:"disk_used_bytes"`
-	DiskUsedPercent   float64 `json:"disk_used_percent"`
-	NetworkRXBytes    uint64  `json:"network_rx_bytes"`
-	NetworkTXBytes    uint64  `json:"network_tx_bytes"`
-	NetworkAvailable  bool    `json:"network_traffic_available"`
+	CPUPercent           float64 `json:"cpu_percent"`
+	MemoryTotalBytes     uint64  `json:"memory_total_bytes"`
+	MemoryUsedBytes      uint64  `json:"memory_used_bytes"`
+	MemoryUsedPercent    float64 `json:"memory_used_percent"`
+	SwapTotalBytes       uint64  `json:"swap_total_bytes"`
+	SwapUsedBytes        uint64  `json:"swap_used_bytes"`
+	SwapUsedPercent      float64 `json:"swap_used_percent"`
+	DiskTotalBytes       uint64  `json:"disk_total_bytes"`
+	DiskUsedBytes        uint64  `json:"disk_used_bytes"`
+	DiskUsedPercent      float64 `json:"disk_used_percent"`
+	NetworkRXBytes       uint64  `json:"network_rx_bytes"`
+	NetworkTXBytes       uint64  `json:"network_tx_bytes"`
+	NetworkAvailable     bool    `json:"network_traffic_available"`
+	NetworkRXBytesPerSec uint64  `json:"network_rx_bytes_per_sec"`
+	NetworkTXBytesPerSec uint64  `json:"network_tx_bytes_per_sec"`
+	NetworkRateAvailable bool    `json:"network_rate_available"`
+	TCPConnections       *int    `json:"tcp_connections,omitempty"`
+	UDPConnections       *int    `json:"udp_connections,omitempty"`
+	ProcessCount         *int    `json:"process_count,omitempty"`
 }
 
 type cpuSnapshot struct {
@@ -506,21 +512,37 @@ func collectSystemStatus(sampler *cpuSampler) systemStatus {
 	memoryTotal, memoryUsed, swapTotal, swapUsed := readLinuxMemInfo()
 	diskTotal, diskUsed := readDiskUsageRoot()
 	networkRX, networkTX, networkAvailable := readNetworkTrafficCounters()
-	return systemStatus{
-		CPUPercent:        sampler.usagePercent(),
-		MemoryTotalBytes:  memoryTotal,
-		MemoryUsedBytes:   memoryUsed,
-		MemoryUsedPercent: percentFromUsed(memoryUsed, memoryTotal),
-		SwapTotalBytes:    swapTotal,
-		SwapUsedBytes:     swapUsed,
-		SwapUsedPercent:   percentFromUsed(swapUsed, swapTotal),
-		DiskTotalBytes:    diskTotal,
-		DiskUsedBytes:     diskUsed,
-		DiskUsedPercent:   percentFromUsed(diskUsed, diskTotal),
-		NetworkRXBytes:    networkRX,
-		NetworkTXBytes:    networkTX,
-		NetworkAvailable:  networkAvailable,
+	rxRate, txRate, rateAvailable := reportNetworkRateSampler.sample(networkRX, networkTX, networkAvailable, time.Now())
+	tcpCount, tcpOK, udpCount, udpOK := readConnectionCounts()
+	processCount, processOK := readProcessCount()
+	status := systemStatus{
+		CPUPercent:           sampler.usagePercent(),
+		MemoryTotalBytes:     memoryTotal,
+		MemoryUsedBytes:      memoryUsed,
+		MemoryUsedPercent:    percentFromUsed(memoryUsed, memoryTotal),
+		SwapTotalBytes:       swapTotal,
+		SwapUsedBytes:        swapUsed,
+		SwapUsedPercent:      percentFromUsed(swapUsed, swapTotal),
+		DiskTotalBytes:       diskTotal,
+		DiskUsedBytes:        diskUsed,
+		DiskUsedPercent:      percentFromUsed(diskUsed, diskTotal),
+		NetworkRXBytes:       networkRX,
+		NetworkTXBytes:       networkTX,
+		NetworkAvailable:     networkAvailable,
+		NetworkRXBytesPerSec: rxRate,
+		NetworkTXBytesPerSec: txRate,
+		NetworkRateAvailable: rateAvailable,
 	}
+	if tcpOK {
+		status.TCPConnections = intPtr(tcpCount)
+	}
+	if udpOK {
+		status.UDPConnections = intPtr(udpCount)
+	}
+	if processOK {
+		status.ProcessCount = intPtr(processCount)
+	}
+	return status
 }
 
 func (s *cpuSampler) usagePercent() float64 {

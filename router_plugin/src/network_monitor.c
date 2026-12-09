@@ -178,6 +178,7 @@ void vr_monitor_submit(vr_engine *e,json_object *message)
         size_t n=tasks?json_object_array_length(tasks):0;if(n>TASKS){vr_service_log(e->service,"ping","Too many network monitor tasks (maximum 32)");return;}
         monitor_job *next=calloc(TASKS,sizeof(*next));if(!next)return;size_t count=0;int valid=1;
         for(size_t i=0;i<n;i++) {json_object *task=json_object_array_get_idx(tasks,i);if(!json_object_get_boolean(vr_member(task,"enabled")))continue;
+            const char *proto=vr_string(task,"protocol");if(*proto&&strcmp(proto,"icmp"))continue;
             if(parse_job(task,&next[count],1)){valid=0;break;}
             int duplicate=0;for(size_t j=0;j<count;j++)if(!strcmp(next[j].id,next[count].id))duplicate=1;if(!duplicate)count++;}
         if(valid){pthread_mutex_lock(&m->mutex);m->revision++;

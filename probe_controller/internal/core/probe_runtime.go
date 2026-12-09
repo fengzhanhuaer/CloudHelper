@@ -12,19 +12,25 @@ import (
 )
 
 type probeSystemMetrics struct {
-	CPUPercent        float64 `json:"cpu_percent"`
-	MemoryTotalBytes  uint64  `json:"memory_total_bytes"`
-	MemoryUsedBytes   uint64  `json:"memory_used_bytes"`
-	MemoryUsedPercent float64 `json:"memory_used_percent"`
-	SwapTotalBytes    uint64  `json:"swap_total_bytes"`
-	SwapUsedBytes     uint64  `json:"swap_used_bytes"`
-	SwapUsedPercent   float64 `json:"swap_used_percent"`
-	DiskTotalBytes    uint64  `json:"disk_total_bytes"`
-	DiskUsedBytes     uint64  `json:"disk_used_bytes"`
-	DiskUsedPercent   float64 `json:"disk_used_percent"`
-	NetworkRXBytes    uint64  `json:"network_rx_bytes"`
-	NetworkTXBytes    uint64  `json:"network_tx_bytes"`
-	NetworkAvailable  bool    `json:"network_traffic_available"`
+	CPUPercent           float64 `json:"cpu_percent"`
+	MemoryTotalBytes     uint64  `json:"memory_total_bytes"`
+	MemoryUsedBytes      uint64  `json:"memory_used_bytes"`
+	MemoryUsedPercent    float64 `json:"memory_used_percent"`
+	SwapTotalBytes       uint64  `json:"swap_total_bytes"`
+	SwapUsedBytes        uint64  `json:"swap_used_bytes"`
+	SwapUsedPercent      float64 `json:"swap_used_percent"`
+	DiskTotalBytes       uint64  `json:"disk_total_bytes"`
+	DiskUsedBytes        uint64  `json:"disk_used_bytes"`
+	DiskUsedPercent      float64 `json:"disk_used_percent"`
+	NetworkRXBytes       uint64  `json:"network_rx_bytes"`
+	NetworkTXBytes       uint64  `json:"network_tx_bytes"`
+	NetworkAvailable     bool    `json:"network_traffic_available"`
+	NetworkRXBytesPerSec uint64  `json:"network_rx_bytes_per_sec"`
+	NetworkTXBytesPerSec uint64  `json:"network_tx_bytes_per_sec"`
+	NetworkRateAvailable bool    `json:"network_rate_available"`
+	TCPConnections       *int    `json:"tcp_connections,omitempty"`
+	UDPConnections       *int    `json:"udp_connections,omitempty"`
+	ProcessCount         *int    `json:"process_count,omitempty"`
 }
 
 // Older reporters may send byte counters without percentages. Missing CPU
@@ -44,7 +50,22 @@ func (metrics *probeSystemMetrics) UnmarshalJSON(data []byte) error {
 	} else {
 		metrics.CPUPercent = math.Min(100, metrics.CPUPercent)
 	}
+	if !metrics.NetworkRateAvailable {
+		metrics.NetworkRXBytesPerSec = 0
+		metrics.NetworkTXBytesPerSec = 0
+	}
+	metrics.TCPConnections = sanitizeNonNegativeIntPtr(metrics.TCPConnections)
+	metrics.UDPConnections = sanitizeNonNegativeIntPtr(metrics.UDPConnections)
+	metrics.ProcessCount = sanitizeNonNegativeIntPtr(metrics.ProcessCount)
 	return nil
+}
+
+func sanitizeNonNegativeIntPtr(value *int) *int {
+	if value == nil || *value < 0 {
+		return nil
+	}
+	v := *value
+	return &v
 }
 
 func probeCapacityUsedPercent(used, total uint64) float64 {
@@ -117,6 +138,7 @@ type probeRuntimeStatus struct {
 	MachineUptimeSeconds      int64                          `json:"machine_uptime_seconds,omitempty"`
 	RelayStatus               []probeRelayStatusItem         `json:"relay_status,omitempty"`
 	VirtualRouterBuffers      probeVirtualRouterBufferReport `json:"virtual_router_buffers,omitempty"`
+	lastReportAt              time.Time
 }
 
 func updateProbeRuntimeRouterPluginUpgrade(nodeID string, supported bool) {
@@ -397,9 +419,23 @@ func updateProbeRuntimeReportWithPlatformAndBuffers(nodeID string, ipv4 []string
 		}
 		pendingResolveIPs = append(pendingResolveIPs, ip)
 	}
+	now := time.Now().UTC()
+	if !metrics.NetworkRateAvailable && metrics.NetworkAvailable && ok && current.Online && current.System.NetworkAvailable && !current.lastReportAt.IsZero() {
+		elapsed := now.Sub(current.lastReportAt).Seconds()
+		if elapsed >= 0.5 && metrics.NetworkRXBytes >= current.System.NetworkRXBytes && metrics.NetworkTXBytes >= current.System.NetworkTXBytes {
+			metrics.NetworkRXBytesPerSec = uint64(math.Round(float64(metrics.NetworkRXBytes-current.System.NetworkRXBytes) / elapsed))
+			metrics.NetworkTXBytesPerSec = uint64(math.Round(float64(metrics.NetworkTXBytes-current.System.NetworkTXBytes) / elapsed))
+			metrics.NetworkRateAvailable = true
+		} else if elapsed < 0.5 && current.System.NetworkRateAvailable {
+			metrics.NetworkRXBytesPerSec = current.System.NetworkRXBytesPerSec
+			metrics.NetworkTXBytesPerSec = current.System.NetworkTXBytesPerSec
+			metrics.NetworkRateAvailable = true
+		}
+	}
 	current.NodeID = nodeID
 	current.Online = true
-	current.LastSeen = time.Now().UTC().Format(time.RFC3339)
+	current.LastSeen = now.Format(time.RFC3339)
+	current.lastReportAt = now
 	current.Platform = normalizeProbeRuntimePlatform(platform, osName)
 	current.OS = normalizeProbeRuntimeOS(osName)
 	current.Arch = normalizeProbeRuntimeArch(arch)
@@ -478,6 +514,17 @@ func UpdateProbeRuntimeReportForTest(nodeID string, machineUptimeSeconds int64) 
 
 func UpdateProbeRuntimeReportWithIPsForTest(nodeID string, ipv4 []string, ipv6 []string) {
 	updateProbeRuntimeReportWithPlatform(nodeID, ipv4, ipv6, probeSystemMetrics{}, "", "", "", "", 0, nil)
+}
+
+func UpdateProbeRuntimeReportWithSystemTelemetryForTest(nodeID string, rxBps, txBps uint64, rateAvail bool, tcpConns, udpConns, procs *int) {
+	updateProbeRuntimeReportWithPlatform(nodeID, nil, nil, probeSystemMetrics{
+		NetworkRXBytesPerSec: rxBps,
+		NetworkTXBytesPerSec: txBps,
+		NetworkRateAvailable: rateAvail,
+		TCPConnections:       sanitizeNonNegativeIntPtr(tcpConns),
+		UDPConnections:       sanitizeNonNegativeIntPtr(udpConns),
+		ProcessCount:         sanitizeNonNegativeIntPtr(procs),
+	}, "", "", "", "", 0, nil)
 }
 
 func normalizeProbeRuntimePlatform(platform string, osName string) string {
