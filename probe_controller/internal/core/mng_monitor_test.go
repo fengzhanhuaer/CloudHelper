@@ -51,14 +51,33 @@ func TestNetworkMonitorStandaloneTargetsProtocolsAndToggleNodes(t *testing.T) {
 		createdIDs = append(createdIDs, created.ID)
 	}
 
-	// Reject invalid TCP target without port.
-	if _, err := upsertProbeNetworkMonitorTaskLocked(mngProbeNetworkMonitorTaskUpsertRequest{
-		Name:     "bad tcp",
+	// TCP target without port defaults to :443 (both IPv4/domain and IPv6).
+	tcpDefault, err := upsertProbeNetworkMonitorTaskLocked(mngProbeNetworkMonitorTaskUpsertRequest{
+		Name:     "tcp default 443",
 		Protocol: "tcp",
 		Target:   "1.1.1.1",
 		Enabled:  true,
+	})
+	if err != nil || len(tcpDefault.Targets) != 1 || tcpDefault.Targets[0] != "1.1.1.1:443" {
+		t.Fatalf("expected tcp target without port to default to 1.1.1.1:443, got task=%+v err=%v", tcpDefault, err)
+	}
+	tcpDefaultV6, err := upsertProbeNetworkMonitorTaskLocked(mngProbeNetworkMonitorTaskUpsertRequest{
+		Name:     "tcp v6 default 443",
+		Protocol: "tcp",
+		Target:   "2606:4700::1111",
+		Enabled:  true,
+	})
+	if err != nil || len(tcpDefaultV6.Targets) != 1 || tcpDefaultV6.Targets[0] != "[2606:4700::1111]:443" {
+		t.Fatalf("expected ipv6 tcp target without port to default to [2606:4700::1111]:443, got task=%+v err=%v", tcpDefaultV6, err)
+	}
+	// UDP target without port should still be rejected.
+	if _, err := upsertProbeNetworkMonitorTaskLocked(mngProbeNetworkMonitorTaskUpsertRequest{
+		Name:     "bad udp",
+		Protocol: "udp",
+		Target:   "1.1.1.1",
+		Enabled:  true,
 	}); err == nil {
-		t.Fatal("expected tcp target without port to be rejected")
+		t.Fatal("expected udp target without port to be rejected")
 	}
 
 	// Toggle node 1 and node 2 on for the TCP target.

@@ -194,7 +194,14 @@ static int normalize_net_target(monitor_proto proto,const char *raw,char out[TAR
         if(proto==PROTO_TCP&&!strncasecmp(p,"tcp://",6))p+=6;
         else if(proto==PROTO_UDP&&!strncasecmp(p,"udp://",6))p+=6;
         char host[254];int port=0;
-        if(split_host_port(p,host,&port))return -1;
+        if(split_host_port(p,host,&port)) {
+            char bare[TARGET_TEXT_MAX];
+            if(proto==PROTO_TCP&&!normalize_host_target(p,bare)&&!vr_copy(host,sizeof(host),bare)) {
+                port=443;
+            } else {
+                return -1;
+            }
+        }
         uint8_t ip[16];char canonical[46];
         if(inet_pton(AF_INET,host,ip)==1&&inet_ntop(AF_INET,ip,canonical,sizeof(canonical))) {
             return snprintf(out,TARGET_TEXT_MAX,"%s:%d",canonical,port)<TARGET_TEXT_MAX?0:-1;

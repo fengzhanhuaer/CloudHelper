@@ -1142,8 +1142,8 @@
       const hint = document.getElementById('net-target-hint');
       if (!addrInput || !hint) return;
       if (proto === 'tcp') {
-        addrInput.placeholder = '例如：1.1.1.1:443 或 [2606:4700::1111]:443 或 example.com:443';
-        hint.textContent = 'TCP Ping 格式为 host:port（IPv6 需用中括号，如 [::1]:443）。';
+        addrInput.placeholder = '例如：1.1.1.1 或 example.com 或 1.1.1.1:80（不填端口默认 443）';
+        hint.textContent = 'TCP Ping 支持 host:port 或仅填 IP/域名（不填端口时主控自动补全 443 端口并下发）。';
       } else if (proto === 'udp') {
         addrInput.placeholder = '例如：1.1.1.1:53 或 time.cloudflare.com:123';
         hint.textContent = 'UDP Ping 格式为 host:port（53 端口自动发送 DNS 查询，123 端口发送 NTP 探测）。';

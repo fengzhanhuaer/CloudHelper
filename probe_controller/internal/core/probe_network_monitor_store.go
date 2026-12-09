@@ -1338,7 +1338,20 @@ func normalizeProbeNetworkMonitorTargetsForProtocol(protocol string, raw []strin
 			cleaned := strings.TrimPrefix(strings.TrimPrefix(target, proto+"://"), strings.ToUpper(proto)+"://")
 			host, portStr, err := net.SplitHostPort(cleaned)
 			if err != nil {
-				return nil, fmt.Errorf("invalid %s target (host:port required): %s", proto, target)
+				if proto == probeNetworkMonitorProtocolTCP {
+					bare := strings.TrimSpace(cleaned)
+					if strings.HasPrefix(bare, "[") && strings.HasSuffix(bare, "]") {
+						bare = strings.TrimSuffix(strings.TrimPrefix(bare, "["), "]")
+					}
+					if isValidProbeNetworkMonitorHost(bare) {
+						host = bare
+						portStr = "443"
+						err = nil
+					}
+				}
+				if err != nil {
+					return nil, fmt.Errorf("invalid %s target (host:port required): %s", proto, target)
+				}
 			}
 			port, err := strconv.Atoi(portStr)
 			if err != nil || port < 1 || port > 65535 {
