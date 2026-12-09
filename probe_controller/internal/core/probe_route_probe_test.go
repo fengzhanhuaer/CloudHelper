@@ -237,3 +237,61 @@ func TestCymruDNSTXTParsingAndRouteProbePageMarkers(t *testing.T) {
 		}
 	}
 }
+
+func TestPurgeResultsOnTaskDelete(t *testing.T) {
+	restoreNet := SetProbeNetworkMonitorResultStorePathForTest(filepath.Join(t.TempDir(), "nm_res"))
+	t.Cleanup(restoreNet)
+	restoreRP := SetProbeRouteProbeResultStorePathForTest(filepath.Join(t.TempDir(), "rp_res"))
+	t.Cleanup(restoreRP)
+
+	oldLookup := probeRouteIPMetaLookup
+	probeRouteIPMetaLookup = func(ip string) probeIPMeta { return probeIPMeta{Label: "Test"} }
+	t.Cleanup(func() { probeRouteIPMetaLookup = oldLookup })
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	if err := AppendProbeNetworkMonitorResultForTest("1", "task-del", now, 12.3, 0); err != nil {
+		t.Fatalf("seed nm task-del: %v", err)
+	}
+	if err := AppendProbeNetworkMonitorResultForTest("1", "task-keep", now, 20.1, 0); err != nil {
+		t.Fatalf("seed nm task-keep: %v", err)
+	}
+	if err := purgeProbeNetworkMonitorResultsByTaskID("task-del"); err != nil {
+		t.Fatalf("purge nm failed: %v", err)
+	}
+	nmLatest := loadProbeNetworkMonitorLatestResultsForNode("1")
+	if len(nmLatest) != 1 || nmLatest[0].TaskID != "task-keep" {
+		t.Fatalf("expected only task-keep after purge, got %+v", nmLatest)
+	}
+	if err := purgeProbeNetworkMonitorResultsByTaskID("task-keep"); err != nil {
+		t.Fatalf("purge nm second task failed: %v", err)
+	}
+	if remain := loadProbeNetworkMonitorLatestResultsForNode("1"); len(remain) != 0 {
+		t.Fatalf("expected zero nm records after purging all tasks, got %+v", remain)
+	}
+
+	if _, err := appendProbeRouteProbeResult(probeRouteProbeResultRecord{
+		TaskID: "rp-del", NodeID: "1", Target: "1.1.1.1", OK: true, Reached: true, TotalLatencyMS: 10, Timestamp: now,
+		Hops: []probeRouteProbeHop{{Hop: 1, IP: "1.1.1.1", LatencyMS: 10}},
+	}); err != nil {
+		t.Fatalf("seed rp-del: %v", err)
+	}
+	if _, err := appendProbeRouteProbeResult(probeRouteProbeResultRecord{
+		TaskID: "rp-keep", NodeID: "1", Target: "8.8.8.8", OK: true, Reached: true, TotalLatencyMS: 15, Timestamp: now,
+		Hops: []probeRouteProbeHop{{Hop: 1, IP: "8.8.8.8", LatencyMS: 15}},
+	}); err != nil {
+		t.Fatalf("seed rp-keep: %v", err)
+	}
+	if err := purgeProbeRouteProbeResultsByTaskID("rp-del"); err != nil {
+		t.Fatalf("purge rp failed: %v", err)
+	}
+	rpLatest := loadProbeRouteProbeLatestResultsByNodeTask()
+	if len(rpLatest) != 1 || rpLatest[0].TaskID != "rp-keep" {
+		t.Fatalf("expected only rp-keep after purge, got %+v", rpLatest)
+	}
+	if err := purgeProbeRouteProbeResultsByTaskID("rp-keep"); err != nil {
+		t.Fatalf("purge rp second task failed: %v", err)
+	}
+	if remain := loadProbeRouteProbeLatestResultsByNodeTask(); len(remain) != 0 {
+		t.Fatalf("expected zero rp records after purging all tasks, got %+v", remain)
+	}
+}

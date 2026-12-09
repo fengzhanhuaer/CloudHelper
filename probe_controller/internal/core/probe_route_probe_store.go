@@ -438,6 +438,47 @@ func deleteProbeRouteProbeTaskLocked(taskID string) error {
 	return nil
 }
 
+func purgeProbeRouteProbeResultsByTaskID(taskID string) error {
+	cleanID := strings.TrimSpace(taskID)
+	if cleanID == "" {
+		return nil
+	}
+	probeRouteProbeResultStore.mu.Lock()
+	defer probeRouteProbeResultStore.mu.Unlock()
+
+	nodeIDs, err := listProbeRouteProbeResultNodeIDsLocked()
+	if err != nil {
+		return err
+	}
+	var firstErr error
+	for _, nodeID := range nodeIDs {
+		items, loadErr := loadProbeRouteProbeResultsForNodeFromDiskLocked(nodeID)
+		if loadErr != nil || len(items) == 0 {
+			continue
+		}
+		kept := make([]probeRouteProbeResultRecord, 0, len(items))
+		for _, rec := range items {
+			if strings.TrimSpace(rec.TaskID) == cleanID {
+				continue
+			}
+			kept = append(kept, rec)
+		}
+		if len(kept) == len(items) {
+			continue
+		}
+		if len(kept) == 0 {
+			if p, pErr := probeRouteProbeResultPathForNode(nodeID); pErr == nil {
+				if rmErr := os.Remove(p); rmErr != nil && !os.IsNotExist(rmErr) && firstErr == nil {
+					firstErr = rmErr
+				}
+			}
+		} else if saveErr := saveProbeRouteProbeResultsForNodeToDiskLocked(nodeID, kept); saveErr != nil && firstErr == nil {
+			firstErr = saveErr
+		}
+	}
+	return firstErr
+}
+
 func findProbeRouteProbeTaskByIDLocked(taskID string) (probeRouteProbeTaskRecord, bool) {
 	cleanID := strings.TrimSpace(taskID)
 	if cleanID == "" {

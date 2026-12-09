@@ -521,6 +521,9 @@ func mngProbeNetworkMonitorTaskDeleteHandler(w http.ResponseWriter, r *http.Requ
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to persist network monitor task"})
 		return
 	}
+	if purgeErr := purgeProbeNetworkMonitorResultsByTaskID(req.ID); purgeErr != nil {
+		logControllerWarnf("failed to purge network monitor results for deleted task %s: %v", strings.TrimSpace(req.ID), purgeErr)
+	}
 
 	dispatchProbeNetworkMonitorTaskUpdates(allNodeIDs)
 	writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true})
@@ -679,6 +682,9 @@ func mngProbeRouteProbeTaskDeleteHandler(w http.ResponseWriter, r *http.Request)
 	if err := ProbeStore.Save(); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to persist route probe task"})
 		return
+	}
+	if purgeErr := purgeProbeRouteProbeResultsByTaskID(req.ID); purgeErr != nil {
+		logControllerWarnf("failed to purge route probe results for deleted task %s: %v", strings.TrimSpace(req.ID), purgeErr)
 	}
 
 	dispatchProbeRouteProbeTaskUpdates(allNodeIDs)

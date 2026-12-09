@@ -257,6 +257,94 @@ func deleteProbeNetworkMonitorTaskLocked(taskID string) error {
 	return nil
 }
 
+func purgeProbeNetworkMonitorResultsByTaskID(taskID string) error {
+	cleanID := strings.TrimSpace(taskID)
+	if cleanID == "" {
+		return nil
+	}
+	probeNetworkMonitorResultStore.mu.Lock()
+	defer probeNetworkMonitorResultStore.mu.Unlock()
+
+	nodeIDs, err := listProbeNetworkMonitorResultNodeIDsLocked()
+	if err != nil {
+		return err
+	}
+	var firstErr error
+	for _, nodeID := range nodeIDs {
+		items, loadErr := loadProbeNetworkMonitorResultsForNodeFromDiskLocked(nodeID)
+		if loadErr == nil && len(items) > 0 {
+			kept := make([]probeNetworkMonitorResultRecord, 0, len(items))
+			for _, rec := range items {
+				if strings.TrimSpace(rec.TaskID) == cleanID {
+					continue
+				}
+				kept = append(kept, rec)
+			}
+			if len(kept) != len(items) {
+				if len(kept) == 0 {
+					if p, pErr := probeNetworkMonitorResultPathForNode(nodeID); pErr == nil {
+						if rmErr := os.Remove(p); rmErr != nil && !os.IsNotExist(rmErr) && firstErr == nil {
+							firstErr = rmErr
+						}
+					}
+				} else if saveErr := saveProbeNetworkMonitorResultsForNodeToDiskLocked(nodeID, kept); saveErr != nil && firstErr == nil {
+					firstErr = saveErr
+				}
+			}
+		}
+
+		history, histErr := loadProbeNetworkMonitorHistoryForNodeLocked(nodeID)
+		if histErr == nil {
+			changed := false
+			if len(history.Hourly) > 0 {
+				kept := make([]probeNetworkMonitorHistoryBucket, 0, len(history.Hourly))
+				for _, b := range history.Hourly {
+					if strings.TrimSpace(b.TaskID) == cleanID {
+						changed = true
+						continue
+					}
+					kept = append(kept, b)
+				}
+				history.Hourly = kept
+			}
+			if len(history.Daily) > 0 {
+				kept := make([]probeNetworkMonitorHistoryBucket, 0, len(history.Daily))
+				for _, b := range history.Daily {
+					if strings.TrimSpace(b.TaskID) == cleanID {
+						changed = true
+						continue
+					}
+					kept = append(kept, b)
+				}
+				history.Daily = kept
+			}
+			if len(history.Latest) > 0 {
+				kept := make([]probeNetworkMonitorResultRecord, 0, len(history.Latest))
+				for _, rec := range history.Latest {
+					if strings.TrimSpace(rec.TaskID) == cleanID {
+						changed = true
+						continue
+					}
+					kept = append(kept, rec)
+				}
+				history.Latest = kept
+			}
+			if changed {
+				if len(history.Hourly) == 0 && len(history.Daily) == 0 && len(history.Latest) == 0 {
+					if p, pErr := probeNetworkMonitorHistoryPathForNode(nodeID); pErr == nil {
+						if rmErr := os.Remove(p); rmErr != nil && !os.IsNotExist(rmErr) && firstErr == nil {
+							firstErr = rmErr
+						}
+					}
+				} else if saveErr := saveProbeNetworkMonitorHistoryForNodeLocked(nodeID, history); saveErr != nil && firstErr == nil {
+					firstErr = saveErr
+				}
+			}
+		}
+	}
+	return firstErr
+}
+
 func appendProbeNetworkMonitorResult(record probeNetworkMonitorResultRecord) (probeNetworkMonitorResultRecord, error) {
 	now := time.Now().UTC().Format(time.RFC3339)
 	record.ID = firstNonEmptyNetworkMonitor(strings.TrimSpace(record.ID), newProbeNetworkMonitorResultID())
