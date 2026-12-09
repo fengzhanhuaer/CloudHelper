@@ -222,6 +222,8 @@ int vr_service_run(const char *config_path,const char *socket_path,int cleanup)
 {
     vr_service s={0};char error[256],lock_path[128],pid_path[128];int lock=-1,fd=-1,rc=1;pthread_t thread;int started=0,bound=0;
     if(strlen(socket_path)>=sizeof(((struct sockaddr_un *)0)->sun_path) || vr_copy(s.config_path,sizeof(s.config_path),config_path))return 1;
+    if(strlen(socket_path)+sizeof(".quic")<=sizeof(s.quic_socket))
+        snprintf(s.quic_socket,sizeof(s.quic_socket),"%s.quic",socket_path);
     int invalid_config=vr_config_load(&s.config,config_path,error,sizeof(error));
     if(!invalid_config)vr_controller_link_init(&s.config,config_path);
     pthread_mutex_init(&s.mutex,NULL);pthread_cond_init(&s.changed,NULL);
@@ -231,6 +233,7 @@ int vr_service_run(const char *config_path,const char *socket_path,int cleanup)
        instance lock prevents cleanup from interfering with an active service. */
     vr_platform_stop(NULL);
     vr_platform_window_stop();
+    vr_platform_quic_stop();
     if(cleanup){rc=0;goto done;}
     if(invalid_config || vr_config_save(&s.config,config_path) || vr_random_hex(s.csrf,24)){fprintf(stderr,"configuration or random initialization failed\n");goto done;}
     if(vr_service_ip_load(&s))vr_service_log(&s,"service","Automatic IP blacklist could not be read; manual list retained");
@@ -257,6 +260,7 @@ int vr_service_run(const char *config_path,const char *socket_path,int cleanup)
 done:
     pthread_mutex_lock(&s.mutex);s.stop=1;pthread_cond_broadcast(&s.changed);pthread_mutex_unlock(&s.mutex);
     if(started)pthread_join(thread,NULL);
+    vr_quic_helper_stop(&s);
     if(s.auth_ips_revision!=s.auth_ips_saved)vr_service_ip_flush(&s,vr_millis(),1);
     vr_upgrade_join(&s);
     if(fd>=0)close(fd);

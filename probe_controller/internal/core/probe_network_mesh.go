@@ -157,7 +157,7 @@ func loadProbeNetworkMeshConfigLocked() probeNetworkMeshConfig {
 }
 
 func isProbeMeshEligibleNode(node probeNodeRecord) bool {
-	if !isDashboardVisibleProbeNode(node) {
+	if !supportsProbeDashboard(node) {
 		return false
 	}
 	nodeID := normalizeProbeNodeID(strconv.Itoa(node.NodeNo))
@@ -690,7 +690,7 @@ func publicDashboardMeshMetrics(period string) dashboardPublicMeshPayload {
 	}
 	metaByID := make(map[string]eligibleMeta, len(rawNodes))
 	for _, node := range rawNodes {
-		if !isProbeMeshEligibleNode(node) {
+		if !isDashboardVisibleProbeNode(node) || !isProbeMeshEligibleNode(node) {
 			continue
 		}
 		nodeID := normalizeProbeNodeID(strconv.Itoa(node.NodeNo))
@@ -917,4 +917,3 @@ func publicDashboardMeshMetrics(period string) dashboardPublicMeshPayload {
 		Cells:       cells,
 	}
 }
-

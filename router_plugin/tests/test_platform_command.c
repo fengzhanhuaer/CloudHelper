@@ -77,6 +77,18 @@ int main(void)
     assert(strstr(firewall_commands,"-I CHVR6_IN 1 -i eth0 -p tcp --dport 12040 -j ACCEPT"));
     assert(!strstr(firewall_commands,"-I CHVR6_IN 1 -p tcp --dport 12040 -j ACCEPT"));
     vr_platform_carrier6_stop();
+    strcpy(addresses.lan,"192.168.52.1");strcpy(addresses.wan,"192.0.2.2");
+    config.allow_wan=0;*firewall_commands=0;
+    assert(!vr_platform_quic_listen(&config,&addresses));
+    assert(strstr(firewall_commands,"-I CHVR_QUIC 1 -i br0 -d 192.168.52.1 -p udp --dport 12040 -j ACCEPT"));
+    assert(!strstr(firewall_commands,"CHVR6_QUIC")&&!strstr(firewall_commands,"eth0"));
+    config.allow_wan=1;*firewall_commands=0;
+    assert(!vr_platform_quic_listen(&config,&addresses));
+    assert(strstr(firewall_commands,"-I CHVR_QUIC 1 -i eth0 -d 192.0.2.2 -p udp --dport 12040 -j ACCEPT"));
+    assert(strstr(firewall_commands,"-I CHVR6_QUIC 1 -i eth0 -p udp --dport 12040 -j ACCEPT"));
+    assert(!strstr(firewall_commands,"CHVR6_QUIC 1 -i br0")&&!strstr(firewall_commands,"FORWARD"));
+    *firewall_commands=0;firewall_check=4;assert(vr_platform_quic_listen(&config,&addresses)<0);
+    assert(!strstr(firewall_commands,"-I "));
     tls_active=tls_prepared=1;*firewall_commands=0;firewall_check=1;
     assert(!vr_platform_tls_cache("203.0.113.5",1));
     assert(strstr(firewall_commands,"-A CHVR_TLS_IP -d 203.0.113.5 -j ACCEPT"));

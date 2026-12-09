@@ -791,10 +791,11 @@ func bucketDashboardWeightedNetworkPoints(points []dashboardNetworkWeightedPoint
 }
 
 func isDashboardVisibleProbeNode(node probeNodeRecord) bool {
-	if node.NodeNo <= 0 {
-		return false
-	}
-	return !strings.EqualFold(strings.TrimSpace(node.TargetSystem), "android")
+	return supportsProbeDashboard(node) && (node.ShowOnDashboard == nil || *node.ShowOnDashboard)
+}
+
+func supportsProbeDashboard(node probeNodeRecord) bool {
+	return node.NodeNo > 0 && !strings.EqualFold(strings.TrimSpace(node.TargetSystem), "android")
 }
 
 func dashboardNetworkTaskIdentity(result probeNetworkMonitorResultRecord, taskNameMap map[string]string) (string, string) {

@@ -8,7 +8,7 @@ SNI/TCP 入口和远端 TCP 出口共用最多 256 个会话，已建立会话�
 
 “运行状态”显示缓存的公网 IPv4/IPv6，未获取时显示“未获取”；页面刷新不会额外联网探测。公网地址在后台经 WAN 查询，绕过本机 Fake IP DNS，成功后 5 分钟刷新，失败后 1 分钟重试。主控报告同时包含标准路由/槽位会话与 Carrier 收发缓冲快照（`carrier_tx_bytes`、`carrier_rx_bytes` 的容量单位为字节），支持召唤和统计重置；重置不清空业务队列或重连。
 
-独立 C 程序，安装在原厂固件的 `/jffs/cloudhelper-router`。不编译、刷写系统，不包含 Go 或 QUIC；只使用固件已有的 OpenSSL、libcurl、json-c、libdl 和系统库。主控沿用现有控制协议。插件、Probe Node 和 Android 的虚拟路由使用 TLS 直传。服务端完成私有认证后，在同一条 TLS 连接传输原有二进制帧。原端口继续提供普通 HTTPS 探测响应。旧版 WebSocket 承载与 TLS 直传无法互通，链路两端须同步升级。主控HTTP和TLS连接在原有超时预算内尝试最多4个DNS返回地址，证书/主机名或SPKI校验不变；已完成TLS的POST不自动重放。配置拉取暂时失败保留当前策略和控制连接，周期重试。
+主程序为 C，安装在原厂固件的 `/jffs/cloudhelper-router`，使用固件已有的 OpenSSL、libcurl、json-c、libdl 和系统库。AX56U V2 随包提供基于 picoquic 和 picotls 的 C 版 QUIC 承载程序。主控沿用现有控制协议。链路通过私有认证后，TCP/TLS 与 QUIC 均使用原有二进制帧。原 TCP 端口继续提供普通 HTTPS 探测响应。旧版 WebSocket 承载与 TLS 直传无法互通，链路两端须同步升级。主控HTTP和TLS连接在原有超时预算内尝试最多4个DNS返回地址，证书/主机名或SPKI校验不变；已完成TLS的POST不自动重放。配置拉取暂时失败保留当前策略和控制连接，周期重试。
 
 主控下发分流规则时热更新策略和 Fake IP 缓存出口，保持原 TTL、NAT、物理槽位和控制流。拓扑增删或地址、密钥、公钥、指纹变化只重建受影响链路；槽位数减少只关闭多余槽位。新票据用于后续握手，不延长现有会话认证期限。虚拟 IP、虚拟网段、监听端口、启用状态或 DNS 上游变化仍会重建引擎。网关发布的私网路由按增删差异应用，失败回滚该次系统路由变更。
 
@@ -36,8 +36,10 @@ TLS SNI 嗅探使用独立开关 `tls_sni_enabled`，默认关闭，不依赖 DN
 
 GitHub Actions 随 Probe Node 同一版本发布 AX56U V2 的 `cloudhelper-asus56uv2-jffs.tar.gz` 和清单。BE86U 停止后续打包和发布，已有版本和兼容源码保留；其固件 ABI 仍用于回归验证。`ci-inputs.lock.json` 固定公开 SDK 和回归镜像的大小与 SHA256；不依赖开发机目录，不上传厂商二进制到仓库。首次构建准备 SDK，之后复用缓存。可独立复现：
 
+AX56U V2 随包安装的 QUIC 承载程序支持双槽位出站和入站。QUIC 使用与 TCP/TLS 相同的服务端口号，通过 UDP 监听。IPv4 支持 LAN，WAN 的 IPv4／IPv6 入站受公网连接开关控制。TCP/TLS 与 HTTP/3 的普通探测请求共用回复内容，`GET /` 返回 OpenAI 风格的 JSON，`/v1` 和子路径返回 `401 invalid_api_key`。主控的 `auto` 优先 QUIC 并允许回退到 TCP/TLS，`http2` 使用原有 TCP/TLS，`http3` 要求监听端支持 QUIC。首次安装含 QUIC 的包请用软件中心手动安装，旧版升级器有 2 MiB 和固定文件清单限制。
+
 ```sh
-docker build -f router_plugin/Dockerfile.ci -t cloudhelper-router-ci router_plugin
+docker build --secret id=ubuntu-ca,src=/etc/ssl/certs/ca-certificates.crt -f router_plugin/Dockerfile.ci -t cloudhelper-router-ci router_plugin
 mkdir -p /tmp/chvr-sdk /tmp/chvr-inputs
 docker run --rm -v "$PWD/router_plugin:/module" -v /tmp/chvr-sdk:/sdk -v /tmp/chvr-inputs:/inputs cloudhelper-router-ci python3 tools/prepare-ci.py /sdk --cache /inputs
 docker run --rm -v "$PWD/router_plugin:/module" -v /tmp/chvr-sdk:/sdk -e CHVR_CI_SDK=/sdk -e CHVR_VERSION=v0.4.69-dev cloudhelper-router-ci bash tools/build-ci.sh

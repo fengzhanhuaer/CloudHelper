@@ -258,6 +258,17 @@
       margin-bottom: 10px;
     }
     .section-head h2 { margin-bottom: 0; }
+    .exit-traffic-sort {
+      padding: 0;
+      background: transparent;
+      border: 0;
+      color: inherit;
+      font: inherit;
+      white-space: nowrap;
+    }
+    #exitTrafficTab th[aria-sort="ascending"] button::after { content: " ↑"; }
+    #exitTrafficTab th[aria-sort="descending"] button::after { content: " ↓"; }
+    #exitTrafficTab td { overflow-wrap: anywhere; }
     .status-cards {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -369,6 +380,7 @@
       <button class="subtab" data-tab="routeStatus" type="button" role="tab" aria-selected="false">路由状态</button>
       <button class="subtab" data-tab="buffers" type="button" role="tab" aria-selected="false">缓冲状态</button>
       <button class="subtab" data-tab="connections" type="button" role="tab" aria-selected="false">最近连接</button>
+      <button class="subtab" data-tab="exitTraffic" type="button" role="tab" aria-selected="false">出口流量</button>
       <button class="subtab" data-tab="dnsRecords" type="button" role="tab" aria-selected="false">DNS 查询记录</button>
       <button class="subtab" data-tab="dnsFilter" type="button" role="tab" aria-selected="false">DNS 拦截</button>
       <button class="subtab" data-tab="packets" type="button" role="tab" aria-selected="false">最近报文</button>
@@ -744,6 +756,47 @@
       </section>
     </div>
 
+    <div id="exitTrafficTab" class="tab-panel">
+      <section class="card">
+        <h2>出口流量</h2>
+        <p class="hint">统计本节点作为虚拟路由出口转发的 TCP / UDP 数据。速率每 3 秒更新，累计从探针启动起计算。超出容量的目标计入「其他目标」。</p>
+        <div class="packet-controls">
+          <div class="field">
+            <label for="exitTrafficGroup">归集方式</label>
+            <select id="exitTrafficGroup">
+              <option value="destination">域名 + IP</option>
+              <option value="domain">按域名</option>
+              <option value="ip">按 IP</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="exitTrafficSearch">搜索目标</label>
+            <input id="exitTrafficSearch" type="search" placeholder="域名或 IP" />
+          </div>
+        </div>
+        <p id="exitTrafficMessage" class="hint" role="status">正在读取…</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col"><button class="exit-traffic-sort" data-exit-sort="domain" type="button">目标域名</button></th>
+                <th scope="col"><button class="exit-traffic-sort" data-exit-sort="ip" type="button">目标 IP</button></th>
+                <th scope="col"><button class="exit-traffic-sort" data-exit-sort="down_bytes_per_sec" type="button">实时下行</button></th>
+                <th scope="col"><button class="exit-traffic-sort" data-exit-sort="up_bytes_per_sec" type="button">实时上行</button></th>
+                <th scope="col"><button class="exit-traffic-sort" data-exit-sort="down_bytes" type="button">累计下行</button></th>
+                <th scope="col"><button class="exit-traffic-sort" data-exit-sort="up_bytes" type="button">累计上行</button></th>
+              </tr>
+            </thead>
+            <tbody id="exitTrafficRows"></tbody>
+          </table>
+        </div>
+        <div class="packet-actions">
+          <button id="exitTrafficPrev" type="button" class="secondary" disabled>上一页</button>
+          <button id="exitTrafficNext" type="button" class="secondary" disabled>下一页</button>
+        </div>
+      </section>
+    </div>
+
     <div id="connectionsTab" class="tab-panel">
       <section class="card">
         <h2>最近连接与 DNS</h2>
@@ -966,7 +1019,7 @@
     const proxyUsernameEl = document.getElementById('proxyUsername');
     const proxyPasswordEl = document.getElementById('proxyPassword');
     const tunEgressSelectEl = document.getElementById('tunEgressSelect');
-    const VIRTUAL_ROUTER_PAGE_VERSION = 'vrouter-local-20260829-multi-carrier-status';
+    const VIRTUAL_ROUTER_PAGE_VERSION = 'vrouter-local-20261206-exit-traffic';
     const REQUEST_TIMEOUT_DEFAULT_MS = 20000;
     const REQUEST_TIMEOUT_TUN_INSTALL_MS = 90000;
     let tunPollingTimer = null;
@@ -975,6 +1028,13 @@
     let routeTestActiveRequestID = '';
     let routeSpeedActiveRequestID = '';
     let connectionAutoRefreshPaused = false;
+    const exitTrafficFields = ['down_bytes_per_sec', 'up_bytes_per_sec', 'down_bytes', 'up_bytes'];
+    const exitTrafficPageSize = 50;
+    let exitTrafficItems = [];
+    let exitTrafficPage = 0;
+    let exitTrafficSort = 'down_bytes_per_sec';
+    let exitTrafficDescending = true;
+    let exitTrafficLoading = false;
     let connectionFilterText = '';
     let connectionType = 'all';
     let connectionSnapshot = { items: [] };
@@ -2204,6 +2264,66 @@
       return data || {};
     }
 
+    function renderExitTraffic() {
+      const mode = document.getElementById('exitTrafficGroup').value;
+      const query = document.getElementById('exitTrafficSearch').value.trim().toLowerCase();
+      const groups = new Map();
+      for (const item of exitTrafficItems) {
+        if (query && ![item.domain, item.ip].some(value => String(value || '').toLowerCase().includes(query))) continue;
+        let domain = item.domain || '';
+        let ip = item.ip || '';
+        if (item.other) domain = '其他目标';
+        if (mode === 'domain' && domain) ip = '';
+        if (mode === 'ip' && ip) domain = '';
+        const key = JSON.stringify([domain, ip]);
+        let group = groups.get(key);
+        if (!group) {
+          group = {domain, ip};
+          groups.set(key, group);
+        }
+        for (const field of exitTrafficFields) group[field] = (group[field] || 0) + (Number(item[field]) || 0);
+      }
+      const rows = [...groups.values()].sort((a, b) => {
+        const delta = exitTrafficFields.includes(exitTrafficSort)
+          ? a[exitTrafficSort] - b[exitTrafficSort]
+          : a[exitTrafficSort].localeCompare(b[exitTrafficSort], undefined, {numeric: true});
+        return delta * (exitTrafficDescending ? -1 : 1) || a.domain.localeCompare(b.domain) || a.ip.localeCompare(b.ip);
+      });
+      document.querySelectorAll('[data-exit-sort]').forEach(button => {
+        const header = button.closest('th');
+        if (button.dataset.exitSort === exitTrafficSort) header.setAttribute('aria-sort', exitTrafficDescending ? 'descending' : 'ascending');
+        else header.removeAttribute('aria-sort');
+      });
+      exitTrafficPage = Math.min(exitTrafficPage, Math.max(0, Math.ceil(rows.length / exitTrafficPageSize) - 1));
+      const start = exitTrafficPage * exitTrafficPageSize;
+      const end = Math.min(start + exitTrafficPageSize, rows.length);
+      const rate = value => formatBytes(Math.round(value)) + '/s';
+      document.getElementById('exitTrafficRows').innerHTML = rows.slice(start, end).map(row =>
+        '<tr><td>' + escapeHTML(row.domain || '—') + '</td><td class="mono">' + escapeHTML(row.ip || '—') +
+        '</td><td class="mono">' + rate(row.down_bytes_per_sec) + '</td><td class="mono">' + rate(row.up_bytes_per_sec) +
+        '</td><td class="mono">' + formatBytes(row.down_bytes) + '</td><td class="mono">' + formatBytes(row.up_bytes) + '</td></tr>'
+      ).join('');
+      document.getElementById('exitTrafficPrev').disabled = !start;
+      document.getElementById('exitTrafficNext').disabled = end >= rows.length;
+      setText('exitTrafficMessage', rows.length
+        ? '显示 ' + (start + 1) + '–' + end + ' / ' + rows.length + ' 项'
+        : (query ? '没有匹配的目标' : '暂无出口流量'));
+    }
+
+    async function loadExitTraffic() {
+      if (exitTrafficLoading) return;
+      exitTrafficLoading = true;
+      try {
+        const data = await requestJSON('/local/api/virtual_router/exit_traffic', { method: 'GET' });
+        exitTrafficItems = Array.isArray(data.items) ? data.items : [];
+        renderExitTraffic();
+      } catch (err) {
+        setText('exitTrafficMessage', '读取出口流量失败：' + err.message);
+      } finally {
+        exitTrafficLoading = false;
+      }
+    }
+
     async function loadDomainObservations() {
       const data = await requestJSON('/local/api/virtual_router/domain_observations', { method: 'GET' });
       dnsRecordSnapshot = data || { items: [], sources: [] };
@@ -2472,13 +2592,14 @@
         if (activeTab === 'routeStatus') loadRouteStatus().catch(() => {});
         if (activeTab === 'buffers') loadBufferStatus().catch(() => {});
         if (activeTab === 'connections' && !connectionAutoRefreshPaused) loadConnections().catch(() => {});
+        if (activeTab === 'exitTraffic' && !document.hidden) loadExitTraffic();
         if (activeTab === 'dnsRecords' && !dnsRecordAutoRefreshPaused) loadDomainObservations().catch(() => {});
         if (activeTab === 'packets' && !packetAutoRefreshPaused) loadPackets().catch(() => {});
       }, 3000);
     }
 
     function normalizeTab(tab) {
-      return tab === 'dnsFilter' || tab === 'routeExits' || tab === 'routeStatus' || tab === 'buffers' || tab === 'connections' || tab === 'dnsRecords' || tab === 'packets' || tab === 'routeTest' ? tab : 'status';
+      return tab === 'dnsFilter' || tab === 'routeExits' || tab === 'routeStatus' || tab === 'buffers' || tab === 'connections' || tab === 'exitTraffic' || tab === 'dnsRecords' || tab === 'packets' || tab === 'routeTest' ? tab : 'status';
     }
 
     function tabFromLocationHash() {
@@ -2502,6 +2623,7 @@
       document.getElementById('routeStatusTab').classList.toggle('active', activeTab === 'routeStatus');
       document.getElementById('buffersTab').classList.toggle('active', activeTab === 'buffers');
       document.getElementById('connectionsTab').classList.toggle('active', activeTab === 'connections');
+      document.getElementById('exitTrafficTab').classList.toggle('active', activeTab === 'exitTraffic');
       document.getElementById('dnsRecordsTab').classList.toggle('active', activeTab === 'dnsRecords');
       document.getElementById('packetsTab').classList.toggle('active', activeTab === 'packets');
       document.getElementById('routeTestTab').classList.toggle('active', activeTab === 'routeTest');
@@ -2514,6 +2636,7 @@
       if (activeTab === 'connections') {
         loadConnections().catch((err) => setMessage('读取最近连接失败：' + err.message, 'error'));
       }
+      if (activeTab === 'exitTraffic') loadExitTraffic();
       if (activeTab === 'dnsRecords') {
         loadDomainObservations().catch((err) => setMessage('读取 DNS 查询记录失败：' + err.message, 'error'));
       }
@@ -2525,6 +2648,27 @@
       }
     }
 
+    document.querySelectorAll('[data-exit-sort]').forEach(button => button.addEventListener('click', () => {
+      const field = button.dataset.exitSort;
+      exitTrafficDescending = exitTrafficSort === field ? !exitTrafficDescending : exitTrafficFields.includes(field);
+      exitTrafficSort = field;
+      exitTrafficPage = 0;
+      renderExitTraffic();
+    }));
+    for (const [id, event] of [['exitTrafficGroup', 'change'], ['exitTrafficSearch', 'input']]) {
+      document.getElementById(id).addEventListener(event, () => {
+        exitTrafficPage = 0;
+        renderExitTraffic();
+      });
+    }
+    document.getElementById('exitTrafficPrev').addEventListener('click', () => {
+      exitTrafficPage--;
+      renderExitTraffic();
+    });
+    document.getElementById('exitTrafficNext').addEventListener('click', () => {
+      exitTrafficPage++;
+      renderExitTraffic();
+    });
     document.getElementById('saveRouteExitsBtn').addEventListener('click', () => saveRouteExits().catch(err => { document.getElementById('routeExitsMessage').textContent = '保存失败：' + err.message; }));
     document.getElementById('saveDNSFilterBtn').addEventListener('click', () => saveDNSFilter());
     document.getElementById('reloadDNSFilterBtn').addEventListener('click', loadDNSFilter);

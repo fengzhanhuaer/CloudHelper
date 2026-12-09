@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Package only router runtime assets; never compile the operating system."""
-import hashlib
 import argparse
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -21,6 +21,12 @@ files = {
     'scripts/uninstall_cloudhelper.sh': root / 'jffs/uninstall_cloudhelper.sh',
 }
 data = {name: path.read_bytes() for name, path in files.items()}
+helper_path = root / 'bin/arm/quic-carrier'
+if args.profile == 'ax56uv2':
+    helper = helper_path.read_bytes()
+    if helper[:6] != b'\x7fELF\x01\x01' or int.from_bytes(helper[18:20], 'little') != 40:
+        raise SystemExit('Require an ARM ELF for the QUIC carrier')
+    data['payload/quic-carrier'] = helper
 data['.valid']=b'hnd\n'
 data['device-profile']=(args.profile+'\n').encode()
 binary = data['payload/cloudhelper-router-plugin']
@@ -56,24 +62,42 @@ if validation.get('httpd_bridge_sha256')!=hashlib.sha256(data['payload/httpd-bri
 for name in ('install.sh', 'payload/service'):
     if b'\r' in data[name]:
         raise SystemExit('Shell asset must use LF: ' + name)
+notices = ''
+if 'payload/quic-carrier' in data:
+    notices = (helper_path.parent / 'quic-carrier-notices.txt').read_text(encoding='utf-8')
+    # Older upgraders accept a fixed list of tar members. Keep readable
+    # notices with the offline bundle as comments in its existing installer.
+    data['install.sh'] += ('\n# Third-party notices for the bundled QUIC carrier\n' +
+                           ''.join('# ' + line + '\n' for line in notices.splitlines())).encode('utf-8')
 checksums = ''.join(hashlib.sha256(body).hexdigest() + ' ' + name + '\n'
                     for name, body in sorted(data.items()) if name.startswith('payload/'))
 release = hashlib.sha256(b''.join(name.encode() + b'\0' + body for name, body in sorted(data.items()))).hexdigest()[:16]
 data['checksums'] = checksums.encode()
 data['release-id'] = (release + '\n').encode()
+manifest = {
+    'version': validation['version'],
+    'device_profile': args.profile,
+    'files': {name: {'bytes': len(body), 'sha256': hashlib.sha256(body).hexdigest()} for name, body in data.items()},
+}
+manifest_bytes = (json.dumps(manifest, separators=(',', ':')) + '\n').encode('utf-8')
+# Installed upgraders/older releases use a bounded 8 KiB reader.
+if len(manifest_bytes) > 8192:
+    raise SystemExit('Package manifest exceeds the 8192-byte online-upgrade limit')
 report = {
+    **manifest,
     'product': 'asus_56uv2' if args.profile=='ax56uv2' else 'asus_be86u',
-    'device_profile':args.profile,'release_id': release, 'deployment': 'stock-asuswrt-jffs',
-    'version':validation['version'],
-    'language': 'C', 'transport': 'TLS/WebSocket', 'management': 'stock ASUS authenticated menu and management port',
+    'release_id': release, 'deployment': 'stock-asuswrt-jffs',
+    'language': 'C', 'transport': 'TCP/TLS and QUIC (HTTP/3)' if 'payload/quic-carrier' in data else 'TCP/TLS',
+    'management': 'stock ASUS authenticated menu and management port',
     'boot_persistence': ('automatic on verified 39125_koolcenter startup hooks; manual SSH bootstrap on official 39436' if args.profile=='be86u' else
         'automatic on verified 49559_koolshare or CloudHelper minimal JFFS-start firmware; manual SSH bootstrap on unmodified stock firmware'),
     'stock_runtime_abi': validation,
     'additional_runtime_abi':extra_validation,
-    'files': {name: {'bytes': len(body), 'sha256': hashlib.sha256(body).hexdigest()} for name, body in data.items()},
     'uncompressed_bytes': sum(map(len, data.values())),
 }
-data['manifest.json'] = (json.dumps(report, indent=2) + '\n').encode()
+if notices:
+    report['third_party_notices'] = notices
+data['manifest.json'] = manifest_bytes
 out = root / 'artifacts/jffs'
 out.mkdir(parents=True, exist_ok=True)
 target = out / ('cloudhelper-asus'+('56uv2' if args.profile=='ax56uv2' else 'be86u')+'-jffs.tar.gz')
@@ -81,7 +105,7 @@ with tarfile.open(str(target), 'w:gz') as archive:
     for name, body in sorted(data.items()):
         info = tarfile.TarInfo('cloudhelper/' + name)
         info.size, info.mtime = len(body), 0
-        info.mode = 0o700 if name in ('install.sh', 'payload/service', 'payload/cloudhelper-router-plugin', 'scripts/uninstall_cloudhelper.sh') else 0o600
+        info.mode = 0o700 if name in ('install.sh', 'payload/service', 'payload/cloudhelper-router-plugin', 'payload/quic-carrier', 'scripts/uninstall_cloudhelper.sh') else 0o600
         archive.addfile(info, io.BytesIO(body))
 report['package_bytes'] = target.stat().st_size
 report['sha256'] = hashlib.sha256(target.read_bytes()).hexdigest()

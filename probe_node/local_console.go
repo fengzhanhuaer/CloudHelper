@@ -1801,6 +1801,7 @@ func registerProbeLocalConsoleRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/local/api/virtual_router/packets", probeLocalVirtualRouterPacketsHandler)
 	mux.HandleFunc("/local/api/virtual_router/packets/checksum_capture", probeLocalVirtualRouterChecksumCaptureHandler)
 	mux.HandleFunc("/local/api/virtual_router/connections", probeLocalVirtualRouterConnectionsHandler)
+	mux.HandleFunc("/local/api/virtual_router/exit_traffic", probeLocalVirtualRouterExitTrafficHandler)
 	mux.HandleFunc("/local/api/virtual_router/domain_observations", probeLocalVirtualRouterDomainObservationsHandler)
 	mux.HandleFunc("/local/api/virtual_router/debug", probeLocalVirtualRouterDebugHandler)
 	mux.HandleFunc("/local/api/virtual_router/debug/logs", probeLocalVirtualRouterDebugLogsHandler)
@@ -2685,6 +2686,7 @@ func probeLocalVirtualRouterRuntimeStatusPayloads() []map[string]any {
 	for _, rt := range runtimes {
 		cfg := rt.cfg
 		endpoint := probeLocalVirtualRouterRuntimeEndpoint(cfg)
+		transport := currentProbeVirtualRouterCarrierTransport(rt)
 		item := map[string]any{
 			"route_id":                   strings.TrimSpace(cfg.routeID),
 			"name":                       strings.TrimSpace(cfg.name),
@@ -2699,10 +2701,10 @@ func probeLocalVirtualRouterRuntimeStatusPayloads() []map[string]any {
 			"peer_port":                  cfg.peerPort,
 			"listen_host":                strings.TrimSpace(cfg.listenHost),
 			"listen_port":                cfg.listenPort,
-			"route_layer":                routewire.DirectTransport,
-			"selected_protocol":          routewire.DirectTransport,
+			"route_layer":                routewire.CarrierMode(cfg.routeLayer),
+			"selected_protocol":          transport,
 			"selected_protocol_endpoint": endpoint,
-			"protocol_text":              routewire.DirectTransport,
+			"protocol_text":              transport,
 			"dialer":                     cfg.dialer,
 			"bridge_role":                probeLocalVirtualRouterRuntimeBridgeRole(cfg),
 			"frame_link_key":             probeVirtualRouterFrameLinkKey(rt, "", "", nil),
@@ -2992,6 +2994,18 @@ func probeLocalVirtualRouterConnectionsHandler(w http.ResponseWriter, r *http.Re
 		"count":             len(items),
 		"retention_seconds": int(probeVirtualRouterRecentConnectionTTL / time.Second),
 	})
+}
+
+func probeLocalVirtualRouterExitTrafficHandler(w http.ResponseWriter, r *http.Request) {
+	if _, ok := requireProbeLocalSession(w, r); !ok {
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{"items": probeExitTraffic.snapshot()})
 }
 
 func probeLocalVirtualRouterDomainObservationsHandler(w http.ResponseWriter, r *http.Request) {

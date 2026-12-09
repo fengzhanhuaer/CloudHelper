@@ -6,6 +6,9 @@ build_version="${CHVR_VERSION:?Set CHVR_VERSION to the release tag}"
 [[ "$build_version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.+-][a-zA-Z0-9.+-]+)?$ ]]
 sdk="$sdk_root/toolchain"
 rootfs="$sdk_root/rootfs/ax56uv2"
+export CHVR_QUIC_INPUTS="${CHVR_QUIC_INPUTS:-$PWD/bin/quic-inputs}"
+python3 tools/prepare-quic.py "$CHVR_QUIC_INPUTS"
+bash tools/build-quic.sh bin/native
 make VERSION="$build_version" bin/native/test-tls-connect
 python3 tests/test_tls_connect.py
 make VERSION="$build_version" bin/native/test-transport
@@ -49,6 +52,8 @@ for spec in 'curl libcurl.so.4' 'ssl libssl.so.1.1' 'crypto libcrypto.so.1.1' 'j
     test -n "$target"
     ln -sfn "$target" "$sdk_root/link/lib$name.so"
 done
+bash tools/build-quic.sh bin/arm "$sdk/bin/arm-buildroot-linux-gnueabi" \
+    "$sdk_root/include" "$sdk_root/openssl/include" "$sdk_root/link" "$rootfs"
 make BUILD=bin/arm VERSION="$build_version" CC="$sdk/bin/arm-buildroot-linux-gnueabi-gcc" \
     CFLAGS='-Os -g -std=c99 -Wall -Wextra -Werror -Wformat=2 -fstack-protector-strong -march=armv7-a -mfloat-abi=soft' \
     DEP_CPPFLAGS="-I$sdk_root/include -I$sdk_root/openssl/include" \
@@ -65,4 +70,10 @@ for profile in ax56uv2 ax56uv2-koolshare be86u be86u-koolcenter;do
     qemu-arm -L "$sdk_root/rootfs/$profile" -E LD_LIBRARY_PATH=/usr/lib:/lib bin/arm/test-network-monitor --empty-tasks
 done
 # BE86U remains an ABI compatibility fixture, but is no longer released.
+"$sdk/bin/arm-buildroot-linux-gnueabi-readelf" -h bin/arm/quic-carrier
+for profile in ax56uv2 ax56uv2-koolshare; do
+    python3 tools/check-elf-deps.py bin/arm/quic-carrier "$sdk_root/rootfs/$profile" \
+        --readelf "$sdk/bin/arm-buildroot-linux-gnueabi-readelf"
+    qemu-arm -L "$sdk_root/rootfs/$profile" -E LD_LIBRARY_PATH=/usr/lib:/lib bin/arm/quic-carrier --version
+done
 python3 tools/package-jffs.py --profile ax56uv2

@@ -55,6 +55,48 @@ func mngRouteVirtualRouterTopologyRulesHandler(w http.ResponseWriter, r *http.Re
 	writeMngRouteResult(w, result, err)
 }
 
+func mngRouteVirtualRouterTopologyMatrixHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPut {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		HiddenNodeIDs []string `json:"hidden_node_ids"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&req); err != nil || req.HiddenNodeIDs == nil || decoder.Decode(&struct{}{}) != io.EOF {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "hidden_node_ids must be an array of probe IDs"})
+		return
+	}
+	ids := make([]string, 0, len(req.HiddenNodeIDs))
+	seen := make(map[string]struct{}, len(req.HiddenNodeIDs))
+	for _, rawID := range req.HiddenNodeIDs {
+		id := normalizeProbeNodeID(rawID)
+		n, err := strconv.Atoi(id)
+		if err != nil || n <= 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid probe ID"})
+			return
+		}
+		if _, exists := seen[id]; !exists {
+			seen[id] = struct{}{}
+			ids = append(ids, id)
+		}
+	}
+	if ProbeRouteConfigStore == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "probe route config store is not initialized"})
+		return
+	}
+	if err := ProbeRouteConfigStore.updateWithBackup(func(data *probeRouteConfigStoreData) error {
+		data.TopologyMatrixHiddenNodeIDs = ids
+		return nil
+	}, false); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to save topology matrix selection"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"hidden_node_ids": ids})
+}
+
 func mngRouteVirtualRouterRouteRulesHandler(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:

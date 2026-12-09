@@ -30,6 +30,7 @@ if koolcenter:web_hash='764716012e664f64f1857ba1027a269d73899c09d4b10f5323bd4fc4
 (fixture/'service').write_text('#!/bin/sh\npkill -x httpd || true\n/usr/sbin/httpd </dev/null >/dev/console 2>&1 &\n')
 (fixture/'openssl').write_text('#!/bin/sh\ncase "$3" in /usr/sbin/httpd|/usr/local/cloudhelper-router/httpd) if test -f /tmp/chvr-bad-httpd;then echo "SHA256= unsupported";else echo "SHA256= '+web_hash+'";fi;; *) exec /usr/bin/openssl "$@";; esac\n')
 (fixture/'cru').write_text('#!/bin/sh\nexit 0\n')
+(fixture/'mktemp').write_text('#!/bin/sh\necho "mktemp: not found" >&2\nexit 127\n')
 (fixture/'awk').write_text('#!/bin/sh\nif test "$1" = -v && test "$2" = fs='+fs+';then exit 0;fi\nexec /usr/bin/awk "$@"\n')
 for file in fixture.iterdir():file.chmod(0o700)
 os.environ['PATH']=str(fixture)+':'+os.environ['PATH']
@@ -115,6 +116,7 @@ with tempfile.TemporaryDirectory(prefix='chvr-install-') as directory:
             foreign.unlink()
         run('sh',str(root/'install.sh'))
         assert status()
+        assert not list((base/'releases').glob('.install.*'))
         assert 'CHVR_JFFS_MENU' in target.read_text(encoding='utf-8')
         assert not (base/'admin.key').exists()
         assert b'CHVR_HTTPD_WRAPPER' in Path('/usr/sbin/httpd').read_bytes()

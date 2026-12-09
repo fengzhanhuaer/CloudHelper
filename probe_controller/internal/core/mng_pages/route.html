@@ -55,14 +55,28 @@
     @media (max-width: 820px) { .toolbar { align-items:flex-start; flex-direction:column; } .config-grid { grid-template-columns:1fr; } }
     .box-title { display:flex; align-items:center; justify-content:space-between; gap:8px; color:#c9d1d9; font-weight:600; }
     .box-title::before { content:""; width:8px; height:8px; border-radius:999px; background:#2ea043; box-shadow:0 0 0 4px rgba(46,160,67,.12); }
-    .box-title.filterable { justify-content:flex-start; flex-wrap:wrap; }
-    .filter-control { display:flex; align-items:center; gap:8px; margin-left:auto; color:#8b949e; font-size:12px; font-weight:400; }
-    .filter-control > span { flex:0 0 auto; white-space:nowrap; }
-    .filter-control select { flex:1; min-width:180px; }
     .table-shell { overflow:auto; margin-top:8px; border:1px solid #30363d; border-radius:10px; }
     .table-shell table { margin-top:0; }
     .table-shell th { background:#0d1117; position:sticky; top:0; z-index:1; }
     .table-shell tr:last-child td { border-bottom:0; }
+    .route-matrix-wrap { max-height:68vh; }
+    .route-matrix { width:max-content; min-width:100%; border-collapse:separate; border-spacing:0; }
+    .route-matrix th, .route-matrix td { min-width:148px; border-right:1px solid #21262d; }
+    .route-matrix thead th { z-index:2; background:#161b22; }
+    .route-matrix tbody th { left:0; top:auto; background:#161b22; }
+    .route-matrix thead th:first-child { left:0; z-index:3; }
+    .route-matrix td { vertical-align:top; }
+    .route-matrix select { display:block; width:170px; min-width:0; }
+    .route-matrix select + select { margin-top:5px; }
+    .route-matrix-entry + .route-matrix-entry { border-top:1px solid #30363d; margin-top:7px; padding-top:7px; }
+    .route-matrix-empty { padding:12px; }
+    #vr-topology-matrix { margin:0 0 12px; }
+    .route-matrix-probes { min-width:0; margin:0 0 12px; padding:8px 12px 12px; border:1px solid #30363d; border-radius:8px; }
+    .route-matrix-probe-list { display:flex; flex-wrap:wrap; gap:6px 14px; max-height:150px; overflow:auto; margin-top:8px; }
+    .route-matrix-probe-list label { display:inline-flex; align-items:center; gap:6px; overflow-wrap:anywhere; }
+    .route-matrix-probe-list input { min-width:0; accent-color:#2ea043; }
+    #section-route label[for="vr-status-view"] { min-width:0; }
+    #vr-topology-view, #vr-status-view { min-width:90px; }
     .check-cell { text-align:center; vertical-align:middle; width:54px; }
     .check-cell input { min-width:0; width:18px; height:18px; accent-color:#2ea043; }
     .fake-ip-toolbar { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-top:12px; }
@@ -130,9 +144,6 @@
     @media (max-width: 820px) { .special-exit-rule-grid, .special-exit-subscription-grid { grid-template-columns:1fr; } }
     @media (max-width: 620px) {
       .topbar { align-items:flex-start; flex-direction:column; }
-      .box-title.filterable { align-items:flex-start; flex-direction:column; }
-      .filter-control { width:100%; margin-left:0; }
-      .filter-control select { width:auto; min-width:0; box-sizing:border-box; }
       .doh-config { grid-template-columns:1fr; }
       .doh-endpoint { align-items:stretch; flex-direction:column; }
       .special-exit-layout .box-title { align-items:flex-start; flex-wrap:wrap; }
@@ -174,6 +185,12 @@
             <button id="btn-vr-refresh" class="btn" type="button">刷新拓扑</button>
             <button id="btn-vr-add-rule" class="btn" type="button">添加规则</button>
             <button id="btn-vr-save" class="btn primary" type="button">保存拓扑</button>
+            <label for="vr-topology-view">视图</label>
+            <select id="vr-topology-view"><option value="list">列表</option><option value="matrix">矩阵</option></select>
+            <span id="vr-rule-list-filter">
+              <label for="vr-rule-node-filter">筛选探针</label>
+              <select id="vr-rule-node-filter" class="small"><option value="">全部探针</option></select>
+            </span>
           </div>
           <span id="vr-summary" class="summary-pill small">未加载</span>
         </div>
@@ -188,7 +205,14 @@
             <input id="vr-cidr" class="wide mono" value="198.18.0.0/15" />
           </div>
         </div>
-        <div class="stack">
+        <fieldset id="vr-topology-probes" class="route-matrix-probes" hidden>
+          <legend>矩阵探针</legend>
+          <button id="btn-vr-probes-all" class="btn" type="button">全选</button>
+          <button id="btn-vr-probes-none" class="btn" type="button">清空</button>
+          <div id="vr-topology-probe-list" class="route-matrix-probe-list"></div>
+        </fieldset>
+        <div id="vr-topology-matrix" class="table-shell route-matrix-wrap" hidden></div>
+        <div id="vr-topology-layout" class="stack">
           <div class="box">
             <div class="box-title"><span>探针静态 IP</span></div>
             <div class="table-shell">
@@ -204,16 +228,8 @@
               </table>
             </div>
           </div>
-          <div class="box">
-            <div class="box-title filterable">
-              <span>拓扑规则</span>
-              <label class="filter-control" for="vr-rule-node-filter">
-                <span>筛选探针</span>
-                <select id="vr-rule-node-filter" class="small">
-                  <option value="">全部探针</option>
-                </select>
-              </label>
-            </div>
+          <div id="vr-rule-list" class="box">
+            <div class="box-title"><span>拓扑规则</span></div>
             <div class="table-shell">
               <table>
                 <thead>
@@ -426,6 +442,8 @@
         <div class="row">
           <button id="btn-vr-status-refresh" class="btn" type="button">刷新路由状态</button>
           <button id="btn-vr-latency-probe" class="btn primary" type="button">立即延迟探测</button>
+          <label for="vr-status-view">视图</label>
+          <select id="vr-status-view"><option value="list">列表</option><option value="matrix">矩阵</option></select>
           <label for="vr-status-node-filter">筛选探针</label>
           <select id="vr-status-node-filter" class="small">
             <option value="">全部探针</option>
@@ -437,7 +455,7 @@
           <button id="btn-vr-speed-test" class="btn primary" type="button">测速</button>
           <span id="vr-status-summary" class="small muted">暂无状态</span>
         </div>
-        <table>
+        <table id="vr-status-list">
           <thead>
             <tr>
               <th>运行态</th>
@@ -451,6 +469,7 @@
           </thead>
           <tbody id="vr-status-body"></tbody>
         </table>
+        <div id="vr-status-matrix" class="table-shell route-matrix-wrap" hidden></div>
       </section>
 
 	  <section id="section-buffers" class="section">
@@ -506,7 +525,10 @@
       dohQueryStatus: '',
       dohRefreshTimer: 0,
       virtualRouterRuleNodeFilterID: '',
+      virtualRouterHiddenTopologyNodes: new Set(),
       virtualRouterStatusNodeFilterID: '',
+      virtualRouterTopologyView: 'list',
+      virtualRouterStatusView: 'list',
       virtualRouterSpeedSourceID: '',
       virtualRouterSpeedTargetID: '',
       virtualRouter: {
@@ -600,6 +622,9 @@
     async function loadCloudflareDDNSRecords() {
       const payload = await requestJSON('/mng/api/cloudflare/ddns/records');
       state.cloudflareDDNSRecords = Array.isArray(payload.records) ? payload.records : [];
+      if (state.activeTab === 'topology' && state.virtualRouterTopologyView === 'matrix') {
+        renderVirtualRouterTopologyMatrix(state.virtualRouter.topology_rules || []);
+      }
     }
 
     async function loadLinuxRouters(silent) {
@@ -662,6 +687,7 @@
 
     async function loadVirtualRouter(silent) {
       const requestedTab = state.activeTab;
+      const previousSelection = state.virtualRouterHiddenTopologyNodes;
       const path = requestedTab === 'fake-ip'
         ? '/mng/api/route/virtual_router'
         : '/mng/api/route/virtual_router?omit_fake_ip_library=1';
@@ -677,6 +703,10 @@
       };
       state.virtualRouterNodeIDs = Array.isArray(payload.node_ids) ? payload.node_ids.map((v) => String(v || '').trim()).filter(Boolean) : [];
       state.virtualRouterCFDomains = Array.isArray(payload.cf_domains) ? payload.cf_domains : [];
+      if (requestedTab === 'topology' && state.virtualRouterHiddenTopologyNodes === previousSelection &&
+          !document.getElementById('vr-topology-probes').disabled) {
+        state.virtualRouterHiddenTopologyNodes = new Set(payload.topology_matrix_hidden_node_ids || []);
+      }
       if (state.activeTab === 'topology') renderVirtualRouter();
       if (state.activeTab === 'fake-ip') renderFakeIPLibrary();
       if (!silent) setStatus('拓扑规则已刷新', 'ok');
@@ -1295,7 +1325,7 @@
       return rows;
     }
 
-    function virtualRouterDomainSelect(rule, idx, side) {
+    function virtualRouterDomainSelect(rule, idx, side, label = '') {
       const domainKey = side === 'from' ? 'from_service_domain' : 'to_service_domain';
       const nodeKey = side === 'from' ? 'from_node_id' : 'to_node_id';
       const value = String(rule && rule[domainKey] || '').trim();
@@ -1306,7 +1336,8 @@
       options.forEach((item) => {
         rows.push(`<option value="${escapeHTML(item.name)}" ${item.name === value ? 'selected' : ''}>${item.address_family ? escapeHTML(item.address_family) + ' · ' : ''}${escapeHTML(item.name)}</option>`);
       });
-      return `<select data-vr-domain-select="${idx}" data-vr-domain-side="${escapeHTML(side)}" title="${escapeHTML(value)}">${rows.join('')}</select>`;
+      const attributes = label ? `data-vr-matrix-domain="${idx}" aria-label="${escapeHTML(label)}"` : `data-vr-domain-select="${idx}" data-vr-domain-side="${escapeHTML(side)}"`;
+      return `<select ${attributes} title="${escapeHTML(value)}">${rows.join('')}</select>`;
     }
 
     function reconcileVirtualRouterDomainForNode(rule, side) {
@@ -1467,6 +1498,107 @@
       control.value = state[stateKey];
     }
 
+    function virtualRouterPairKey(from, to) {
+      return `${normalizeNodeID(from)}:${normalizeNodeID(to)}`;
+    }
+
+    function renderVirtualRouterMatrix(container, { rows, columns }, items, filter, renderCell, emptyMessage = '至少需要两个探针。') {
+      if (rows.length < 2 || columns.length < 2) {
+        container.innerHTML = `<div class="small muted route-matrix-empty">${escapeHTML(emptyMessage)}</div>`;
+        return;
+      }
+      const labels = new Map(rows.map((id) => [id, escapeHTML(nodeLabel(id))]));
+      const pairs = new Map();
+      items.forEach((item, idx) => {
+        const key = virtualRouterPairKey(item.from_node_id, item.to_node_id);
+        if (!pairs.has(key)) pairs.set(key, []);
+        pairs.get(key).push({ item, idx });
+      });
+      container.innerHTML = `<table class="route-matrix">
+        <thead><tr><th scope="col">主动端 → 监听端</th>${columns.map((id) => `<th scope="col">${labels.get(id)}</th>`).join('')}</tr></thead>
+        <tbody>${rows.map((from) => `<tr><th scope="row">${labels.get(from)}</th>${columns.map((to) => {
+          const content = from === to || (filter && from !== filter && to !== filter)
+            ? '<span class="muted">—</span>'
+            : renderCell(pairs.get(virtualRouterPairKey(from, to)) || [], from, to);
+          return `<td>${content}</td>`;
+        }).join('')}</tr>`).join('')}</tbody>
+      </table>`;
+    }
+
+    async function saveHiddenTopologyNodes(ids) {
+      const fieldset = document.getElementById('vr-topology-probes');
+      fieldset.disabled = true;
+      try {
+        const payload = await requestJSON('/mng/api/route/virtual_router/topology_matrix', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ hidden_node_ids: [...ids] }),
+        });
+        state.virtualRouterHiddenTopologyNodes = new Set(payload.hidden_node_ids);
+        setStatus('矩阵探针已保存', 'ok');
+      } catch (error) {
+        setStatus(`保存矩阵探针失败：${error.message}`, 'err');
+      } finally {
+        fieldset.disabled = false;
+        renderVirtualRouterTopologyProbeList();
+        renderVirtualRouterTopologyMatrix(state.virtualRouter.topology_rules || []);
+      }
+    }
+
+    function renderVirtualRouterTopologyProbeList() {
+      const list = document.getElementById('vr-topology-probe-list');
+      list.innerHTML = virtualRouterSpeedNodeIDs().map((id) =>
+        `<label><input type="checkbox" value="${escapeHTML(id)}"${state.virtualRouterHiddenTopologyNodes.has(id) ? '' : ' checked'}>${escapeHTML(nodeLabel(id))}</label>`
+      ).join('');
+    }
+
+    function renderVirtualRouterTopologyMatrix(rules) {
+      const container = document.getElementById('vr-topology-matrix');
+      const ids = virtualRouterSpeedNodeIDs().filter((id) => !state.virtualRouterHiddenTopologyNodes.has(id));
+      renderVirtualRouterMatrix(container, { rows: ids, columns: ids }, rules, '', (entries, from, to) => {
+        const pairLabel = `${nodeLabel(from)} → ${nodeLabel(to)}`;
+        const cells = entries.length ? entries : [{ item: null, idx: -1 }];
+        return cells.map(({ item, idx }, n) => {
+          const name = entries.length > 1 ? String(item.name || item.id || `规则 ${n + 1}`) : '';
+          const label = name ? `${pairLabel} / ${name}` : pairLabel;
+          const selected = item && item.enabled !== false ? normalizeVirtualRouterRouteLayer(item.route_layer) : '';
+          const protocol = ['', 'auto', 'http2', 'http3'].map((value) =>
+            `<option value="${value}"${value === selected ? ' selected' : ''}>${value || '不连接'}</option>`).join('');
+          const domain = selected ? virtualRouterDomainSelect(item, idx, 'to', `${label} 监听域名`) : '';
+          return `<div class="route-matrix-entry">${name ? `<div class="small muted">${escapeHTML(name)}</div>` : ''}
+            <select data-vr-matrix-layer="${idx}" data-from="${escapeHTML(from)}" data-to="${escapeHTML(to)}" aria-label="${escapeHTML(label)} 协议">${protocol}</select>${domain}</div>`;
+        }).join('');
+      }, '请至少勾选两个探针。');
+    }
+
+    function updateVirtualRouterMatrixRule(event) {
+      const control = event.target;
+      const rules = state.virtualRouter.topology_rules ||= [];
+      if (control.matches('[data-vr-matrix-domain]')) {
+        const rule = rules[Number(control.dataset.vrMatrixDomain)];
+        if (rule) {
+          rule.to_service_domain = control.value;
+          control.title = control.value;
+        }
+      } else if (control.matches('[data-vr-matrix-layer]')) {
+        const index = Number(control.dataset.vrMatrixLayer);
+        const rule = rules[index];
+        const { from, to } = control.dataset;
+        if (rule) {
+          rule.enabled = Boolean(control.value);
+          if (rule.enabled) rule.route_layer = normalizeVirtualRouterRouteLayer(control.value);
+        } else if (control.value) {
+          rules.push(newVirtualRouterRule(from, to, control.value));
+        }
+        const changedIndex = rule ? index : rules.length - 1;
+        renderVirtualRouterTopologyMatrix(rules);
+        document.querySelector(`[data-vr-matrix-layer="${changedIndex}"]`)?.focus({ preventScroll: true });
+      } else {
+        return;
+      }
+      setStatus('拓扑规则已修改，请保存拓扑', 'warn');
+    }
+
     function renderVirtualRouter() {
       const cfg = state.virtualRouter || {};
       document.getElementById('vr-enabled').value = cfg.enabled === false ? 'false' : 'true';
@@ -1487,15 +1619,28 @@
       }
 
       const rules = Array.isArray(cfg.topology_rules) ? cfg.topology_rules : [];
-      const ruleBody = document.getElementById('vr-rule-body');
+      const matrix = state.virtualRouterTopologyView === 'matrix';
       refreshVirtualRouterNodeFilter('vr-rule-node-filter', 'virtualRouterRuleNodeFilterID');
-      const ruleNodeFilterID = normalizeNodeID(state.virtualRouterRuleNodeFilterID);
+      const ruleNodeFilterID = matrix ? '' : normalizeNodeID(state.virtualRouterRuleNodeFilterID);
       const visibleRules = rules.map((rule, idx) => ({ rule, idx })).filter(({ rule }) => {
         if (!ruleNodeFilterID) return true;
         return normalizeNodeID(rule && rule.from_node_id) === ruleNodeFilterID
           || normalizeNodeID(rule && rule.to_node_id) === ruleNodeFilterID;
       });
-      if (!rules.length) {
+      document.getElementById('vr-topology-layout').classList.toggle('stack', !matrix);
+      document.getElementById('vr-rule-list').hidden = matrix;
+      document.getElementById('vr-rule-list-filter').hidden = matrix;
+      document.getElementById('vr-topology-probes').hidden = !matrix;
+      document.getElementById('vr-topology-matrix').hidden = !matrix;
+      document.getElementById('btn-vr-add-rule').hidden = matrix;
+      if (matrix) {
+        renderVirtualRouterTopologyProbeList();
+        renderVirtualRouterTopologyMatrix(rules);
+      }
+      const ruleBody = document.getElementById('vr-rule-body');
+      if (matrix) {
+        ruleBody.replaceChildren();
+      } else if (!rules.length) {
         ruleBody.innerHTML = '<tr><td colspan="4" class="muted">暂无拓扑规则。</td></tr>';
       } else if (!visibleRules.length) {
         ruleBody.innerHTML = `<tr><td colspan="4" class="muted">没有与“${escapeHTML(nodeLabel(ruleNodeFilterID))}”相关的拓扑规则。</td></tr>`;
@@ -1506,8 +1651,8 @@
             <td>
               <div class="endpoint-stack">
                 <div class="endpoint-row"><span class="label">入口探针</span><select data-vr-rule-from="${idx}">${virtualRouterNodeOptions(rule.from_node_id)}</select></div>
-                <div class="endpoint-row"><span class="label">协议</span><span>TLS 直传</span></div>
-                <div class="endpoint-hint">主动连接监听探针，不在本端配置监听。</div>
+                <div class="endpoint-row"><label class="label" for="vr-rule-layer-${idx}">协议</label><select id="vr-rule-layer-${idx}" data-vr-rule-layer="${idx}">${['auto', 'http2', 'http3'].map((layer) => `<option value="${layer}" ${normalizeVirtualRouterRouteLayer(rule.route_layer) === layer ? 'selected' : ''}>${layer}</option>`).join('')}</select></div>
+                <div class="endpoint-hint">主动连接监听探针。仅在监听端支持 QUIC 时选择 http3。</div>
               </div>
             </td>
             <td>
@@ -1551,6 +1696,13 @@
           const idx = Number.parseInt(el.getAttribute('data-vr-rule-enabled') || '-1', 10);
           const rules = state.virtualRouter.topology_rules || [];
           if (idx >= 0 && idx < rules.length) rules[idx].enabled = !!el.checked;
+        });
+      });
+      document.querySelectorAll('[data-vr-rule-layer]').forEach((el) => {
+        el.addEventListener('change', () => {
+          const idx = Number.parseInt(el.getAttribute('data-vr-rule-layer') || '-1', 10);
+          const rules = state.virtualRouter.topology_rules || [];
+          if (idx >= 0 && idx < rules.length) rules[idx].route_layer = normalizeVirtualRouterRouteLayer(el.value);
         });
       });
       document.querySelectorAll('[data-vr-rule-from]').forEach((el) => {
@@ -1601,6 +1753,22 @@
       });
     }
 
+    function newVirtualRouterRule(from, to, layer) {
+      return {
+        id: '',
+        name: '',
+        from_node_id: from,
+        to_node_id: to,
+        direction: 'forward',
+        from_service_domain: '',
+        from_service_port: 0,
+        to_service_domain: '',
+        to_service_port: 0,
+        route_layer: normalizeVirtualRouterRouteLayer(layer),
+        enabled: true,
+      };
+    }
+
     function addVirtualRouterRule() {
       const ids = state.virtualRouterNodeIDs.length
         ? state.virtualRouterNodeIDs
@@ -1611,19 +1779,7 @@
       }
       if (!Array.isArray(state.virtualRouter.topology_rules)) state.virtualRouter.topology_rules = [];
       const newRuleIndex = state.virtualRouter.topology_rules.length;
-      state.virtualRouter.topology_rules.push({
-        id: '',
-        name: '',
-        from_node_id: ids[0],
-        to_node_id: ids[1],
-        direction: 'forward',
-        from_service_domain: '',
-        from_service_port: 0,
-        to_service_domain: '',
-        to_service_port: 0,
-        route_layer: 'auto',
-        enabled: true,
-      });
+      state.virtualRouter.topology_rules.push(newVirtualRouterRule(ids[0], ids[1], 'auto'));
       renderVirtualRouter();
       const fromControl = document.querySelector(`[data-vr-rule-from="${newRuleIndex}"]`);
       if (fromControl) {
@@ -1844,6 +2000,49 @@
       `;
     }
 
+    function virtualRouterStatusMatrixAxes(items) {
+      const ids = virtualRouterSpeedNodeIDs();
+      const outgoing = new Map(ids.map((id) => [id, new Set()]));
+      const incoming = new Map(ids.map((id) => [id, new Set()]));
+      for (const item of items) {
+        if (item.enabled === false || !item.from?.online || !item.to?.online ||
+            (item.from.status !== 'connected' && item.to.status !== 'connected')) continue;
+        const from = normalizeNodeID(item.from_node_id);
+        const to = normalizeNodeID(item.to_node_id);
+        if (from === to || !outgoing.has(from) || !incoming.has(to)) continue;
+        outgoing.get(from).add(to);
+        incoming.get(to).add(from);
+      }
+      const byPeerCount = (peers) =>
+        [...ids].sort((a, b) => peers.get(b).size - peers.get(a).size || Number(a) - Number(b));
+      return { rows: byPeerCount(outgoing), columns: byPeerCount(incoming) };
+    }
+
+    function renderVirtualRouterStatusMatrix(items, filter) {
+      const container = document.getElementById('vr-status-matrix');
+      renderVirtualRouterMatrix(container, virtualRouterStatusMatrixAxes(items), items, filter, (entries) => {
+        if (!entries.length) return '<span class="muted">不连接</span>';
+        return entries.map(({ item }) => {
+          const endpoints = item.enabled === false ? [] : [item.from, item.to].filter((side) => side && side.online);
+          const protocols = new Set(endpoints.map((side) => {
+            const selected = routeSideSelectedProtocol(side);
+            if (selected === 'tls-direct') return 'TCP/TLS';
+            if (selected === 'quic-webtransport') return 'HTTP/3 (QUIC)';
+            return selected ? routeProtocolLabel(selected) : '';
+          }).filter(Boolean));
+          const samples = endpoints.flatMap((side) => summarizeBridgeSessions(side).active)
+            .map((session) => Number(session?.rtt_ms)).filter((rtt) => Number.isFinite(rtt) && rtt > 0);
+          const transport = Array.from(protocols).join(' / ') || '—';
+          const rtt = samples.length ? `${Math.min(...samples)} ms` : '—';
+          const status = item.enabled === false ? 'disabled' : item.status;
+          const name = entries.length > 1 ? item.rule_name || item.rule_id || item.route_id : '';
+          return `<div class="route-matrix-entry">${name ? `<div class="small muted">${escapeHTML(name)}</div>` : ''}
+            <div>${escapeHTML(transport)}</div><div class="small" title="当前活动承载的最低 RTT">RTT ${escapeHTML(rtt)}</div>
+            <div class="small muted">${escapeHTML(routeStatusLabel(status))}</div></div>`;
+        }).join('');
+      });
+    }
+
     function renderVirtualRouterStatus() {
       const body = document.getElementById('vr-status-body');
       const summary = document.getElementById('vr-status-summary');
@@ -1859,6 +2058,13 @@
       const statusCountText = statusNodeFilterID ? `${visibleItems.length}/${items.length}` : String(items.length);
       summary.textContent = items.length ? `规则 ${statusCountText} 条，就绪 ${ready} 条` : '暂无状态';
       refreshVirtualRouterSpeedControls();
+      const matrix = state.virtualRouterStatusView === 'matrix';
+      document.getElementById('vr-status-list').hidden = matrix;
+      document.getElementById('vr-status-matrix').hidden = !matrix;
+      if (matrix) {
+        renderVirtualRouterStatusMatrix(items, statusNodeFilterID);
+        return;
+      }
       if (!items.length) {
         body.innerHTML = '<tr><td colspan="7" class="muted">暂无路由状态。需要先配置拓扑规则，并等待探针完成一次状态上报。</td></tr>';
         return;
@@ -2262,6 +2468,30 @@
         Promise.all([loadCloudflareDDNSRecords(), loadVirtualRouter(false)]).catch((err) => setStatus(`刷新拓扑规则失败：${err.message || err}`, 'err'));
       });
       document.getElementById('btn-vr-add-rule').addEventListener('click', addVirtualRouterRule);
+      document.getElementById('vr-enabled').addEventListener('change', (event) => {
+        state.virtualRouter.enabled = event.target.value !== 'false';
+      });
+      document.getElementById('vr-cidr').addEventListener('input', (event) => {
+        state.virtualRouter.fake_ip_cidr = event.target.value;
+      });
+      document.getElementById('vr-topology-view').addEventListener('change', (event) => {
+        state.virtualRouterTopologyView = event.target.value;
+        renderVirtualRouter();
+      });
+      document.getElementById('vr-topology-matrix').addEventListener('change', updateVirtualRouterMatrixRule);
+      document.getElementById('vr-topology-probe-list').addEventListener('change', (event) => {
+        const checkbox = event.target;
+        const ids = new Set(state.virtualRouterHiddenTopologyNodes);
+        if (checkbox.checked) ids.delete(checkbox.value);
+        else ids.add(checkbox.value);
+        saveHiddenTopologyNodes(ids);
+      });
+      document.getElementById('btn-vr-probes-all').addEventListener('click', () => {
+        saveHiddenTopologyNodes([]);
+      });
+      document.getElementById('btn-vr-probes-none').addEventListener('click', () => {
+        saveHiddenTopologyNodes(virtualRouterSpeedNodeIDs());
+      });
       document.getElementById('vr-rule-node-filter').addEventListener('change', (event) => {
         state.virtualRouterRuleNodeFilterID = normalizeNodeID(event.target.value);
         renderVirtualRouter();
@@ -2369,6 +2599,10 @@
       });
       document.getElementById('vr-status-node-filter').addEventListener('change', (event) => {
         state.virtualRouterStatusNodeFilterID = normalizeNodeID(event.target.value);
+        renderVirtualRouterStatus();
+      });
+      document.getElementById('vr-status-view').addEventListener('change', (event) => {
+        state.virtualRouterStatusView = event.target.value;
         renderVirtualRouterStatus();
       });
       document.getElementById('vr-speed-source').addEventListener('change', (event) => {

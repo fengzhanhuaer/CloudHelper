@@ -45,13 +45,22 @@ static void test_ingress(vr_engine *e,vr_link *l)
     assert(!e->links[0].ssl);fputs("PASS: Probe ingress fallback, authorization and frame-local rejection\n",stderr);
 }
 
+int __wrap_vr_platform_quic_listen(const vr_config *config,const vr_addresses *addresses)
+{(void)config;(void)addresses;return 0;}
+
+void __wrap_vr_platform_quic_stop(void) {}
+
 static void tick(vr_engine *e)
 {
     vr_handshakes_poll(e,0);
     if(e->lan>=0){int fd=accept4(e->lan,NULL,NULL,SOCK_CLOEXEC);if(fd>=0)vr_link_accept(e,fd);}
+    if(e->quic_listener>=0) {
+        int fd=accept4(e->quic_listener,NULL,NULL,SOCK_NONBLOCK|SOCK_CLOEXEC);
+        if(fd>=0)vr_link_accept_quic(e,fd);
+    }
     struct pollfd fds[VR_CARRIER_MAX+VR_TCP_POLL_MAX];
     for(size_t i=0;i<e->link_count;i++) {
-        vr_link *l=&e->links[i];if(!l->ssl)vr_link_dial(l);
+        vr_link *l=&e->links[i];if(!vr_link_live(l))vr_link_dial(l);
         fds[i]=(struct pollfd){l->fd,(short)(POLLIN|(l->used?(l->write_events?l->write_events:POLLOUT):0)),0};
     }
     size_t count=vr_tcp_pollfds(e,fds+e->link_count);
@@ -66,7 +75,7 @@ static void tick(vr_engine *e)
 }
 
 static int active(vr_engine *e)
-{int count=0;for(size_t i=0;i<e->link_count;i++)if(e->links[i].ssl)count++;return count;}
+{int count=0;for(size_t i=0;i<e->link_count;i++)if(vr_link_live(&e->links[i]))count++;return count;}
 
 static void test_tcp_proxy(vr_engine *e)
 {
@@ -157,6 +166,9 @@ int main(int argc,char **argv)
 {
     assert(argc==2);signal(SIGPIPE,SIG_IGN);
     vr_engine *e=calloc(1,sizeof(*e));assert(e);vr_service s={0};e->service=&s;e->lan=-1;
+    e->quic_listener=e->quic_control=-1;
+    const char *helper_socket=getenv("CHVR_QUIC_TEST_SOCKET");
+    if(helper_socket)assert(!vr_copy(s.quic_socket,sizeof(s.quic_socket),helper_socket));
     pthread_mutex_init(&e->mutex,NULL);pthread_mutex_init(&s.mutex,NULL);vr_config_default(&e->config);strcpy(e->config.node_id,"7");strcpy(e->addresses.wan_if,"lo");
     char buffer[32768];size_t len;assert(!vr_read_file(argv[1],buffer,sizeof(buffer),&len));e->policy=vr_json_parse(buffer,len);assert(e->policy);
     e->snapshot=json_object_new_object();json_object_object_add(e->snapshot,"virtual_router",e->policy);
@@ -166,21 +178,36 @@ int main(int argc,char **argv)
     test_pool(e);
     if(json_object_get_boolean(vr_member(e->policy,"test_server"))) {
         e->tls=vr_tls_server_context(vr_string(e->policy,"test_cert"),vr_string(e->policy,"test_key"));assert(e->tls);
-        e->lan=vr_bind4("127.0.0.1",json_object_get_int(vr_member(e->policy,"test_port")),1);assert(e->lan>=0);
+        int port=json_object_get_int(vr_member(e->policy,"test_port"));
+        e->lan=vr_bind4("127.0.0.1",port,1);assert(e->lan>=0);
+        const char *cert=vr_string(e->policy,"test_quic_certificate");
+        if(*cert) {
+            strcpy(e->addresses.lan_if,"lo");
+            strcpy(e->addresses.lan,"127.0.0.1");
+            assert(!vr_copy(e->quic_cert_path,sizeof(e->quic_cert_path),cert));
+            int previous_port=e->config.port;
+            e->config.port=port;
+            vr_quic_listen_sync(e);
+            e->config.port=previous_port;
+            assert(e->quic_listener>=0&&e->quic_control>=0);
+        }
         puts("READY");fflush(stdout);
     }
     int expected=VR_CARRIER_SLOTS;
     uint64_t deadline=vr_millis()+15000;
     while(active(e)!=expected&&vr_millis()<deadline)tick(e);
-    if(!l->ssl)fprintf(stderr,"carrier: %s\n",l->error);
-    assert(l->ssl&&active(e)==expected);
-    for(size_t i=0;i<e->link_count;i++)if(e->links[i].ssl)assert(e->links[i].binary_path);
+    if(!vr_link_live(l))fprintf(stderr,"carrier: %s\n",l->error);
+    assert(vr_link_live(l)&&active(e)==expected);
+    for(size_t i=0;i<e->link_count;i++) {
+        assert(vr_link_live(&e->links[i])&&e->links[i].binary_path);
+        assert(e->links[i].quic==!strcmp(vr_string(l->rule,"route_layer"),"http3"));
+    }
     deadline=vr_millis()+5000;while(received_slots!=(unsigned)((1<<expected)-1)&&vr_millis()<deadline)tick(e);
     assert(received_slots==(unsigned)((1<<expected)-1));
     puts("PASS: Probe VR frames received on every physical slot");fflush(stdout);
     test_hot_update(e,expected);
     test_tcp_proxy(e);
-    for(size_t i=0;i<e->link_count;i++)if(e->links[i].ssl)assert(!vr_link_keepalive(&e->links[i],VR_KEEPALIVE_PING));
+    for(size_t i=0;i<e->link_count;i++)if(vr_link_live(&e->links[i]))assert(!vr_link_keepalive(&e->links[i],VR_KEEPALIVE_PING));
     deadline=vr_millis()+1000;while(vr_millis()<deadline)tick(e);
     uint64_t primary_session=e->links[0].session, secondary_session=e->links[1].session;
     vr_link_close(&e->links[1],"test detach");e->links[1].retry=0;
@@ -189,11 +216,11 @@ int main(int argc,char **argv)
     assert(active(e)==expected&&e->links[1].session!=secondary_session&&e->links[0].session==primary_session);
     puts("PASS: two carriers, isolated detach and reconnect");fflush(stdout);
     int no_delay=0;socklen_t no_delay_length=sizeof(no_delay);
-    assert(!getsockopt(l->fd,IPPROTO_TCP,TCP_NODELAY,&no_delay,&no_delay_length)&&no_delay==1);
+    if(!l->quic)assert(!getsockopt(l->fd,IPPROTO_TCP,TCP_NODELAY,&no_delay,&no_delay_length)&&no_delay==1);
     /* All native and vendor ABI fixtures run on a Linux kernel supporting
        NOTSENT_LOWAT. Both incoming and outgoing carrier paths must apply it. */
     unsigned low=0;socklen_t low_length=sizeof(low);
-    assert(!getsockopt(l->fd,IPPROTO_TCP,25,&low,&low_length)&&low==VR_TX_WRITE_MAX);
+    if(!l->quic)assert(!getsockopt(l->fd,IPPROTO_TCP,25,&low,&low_length)&&low==VR_TX_WRITE_MAX);
     int small_buffer=4096;assert(!setsockopt(l->fd,SOL_SOCKET,SO_SNDBUF,&small_buffer,sizeof(small_buffer)));
     const char *kinds[]={"ping","upload","download"};
     for(unsigned i=0;i<3;i++) {
@@ -210,6 +237,8 @@ int main(int argc,char **argv)
         printf("PASS: C to existing Probe %s\n",kinds[i]);fflush(stdout);
     }
     vr_handshakes_poll(e,1);for(size_t i=0;i<e->link_count;i++)vr_link_close(&e->links[i],"");json_object_put(e->snapshot);json_object_put(s.measurement);
+    vr_quic_listen_stop(e);
+    vr_quic_helper_stop(&s);
     for(size_t i=0;i<4;i++)json_object_put(e->receives[i].message);
     if(e->lan>=0)close(e->lan);
     SSL_CTX_free(e->tls);

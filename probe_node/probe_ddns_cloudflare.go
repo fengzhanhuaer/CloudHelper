@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -156,18 +157,21 @@ func reconcileProbeDDNSSource(ctx context.Context, token string, zones []probeDD
 		domain     string
 		recordType string
 		content    string
+		familyIPs  []string
 	}
 	desired := make([]desiredRecord, 0, len(domains)*(len(addresses.IPv4)+len(addresses.IPv6)))
 	for _, domain := range domains {
 		for _, ip := range addresses.IPv4 {
-			desired = append(desired, desiredRecord{domain: domain, recordType: "A", content: ip})
+			desired = append(desired, desiredRecord{domain: domain, recordType: "A", content: ip, familyIPs: addresses.IPv4})
 		}
 		for _, ip := range addresses.IPv6 {
-			desired = append(desired, desiredRecord{domain: domain, recordType: "AAAA", content: ip})
+			desired = append(desired, desiredRecord{domain: domain, recordType: "AAAA", content: ip, familyIPs: addresses.IPv6})
 		}
 	}
 
 	var operationErrors []error
+	failedDomains := make(map[string]bool)
+	claimedByZone := make(map[string]map[string]bool)
 	for _, item := range desired {
 		candidate := probeDDNSManagedRecord{Source: source, Domain: item.domain, RecordType: item.recordType, Content: item.content}
 		key := probeDDNSManagedRecordKey(candidate)
@@ -175,21 +179,33 @@ func reconcileProbeDDNSSource(ctx context.Context, token string, zones []probeDD
 		zone, zoneErr := matchProbeDDNSCloudflareZone(item.domain, zones)
 		if zoneErr != nil {
 			operationErrors = append(operationErrors, zoneErr)
+			failedDomains[item.domain] = true
 			if previous.RecordID != "" {
 				kept = append(kept, previous)
 			}
 			delete(current, key)
 			continue
 		}
-		recordID, ensureErr := ensureProbeDDNSCloudflareRecord(ctx, token, zone.ID, item.domain, item.recordType, item.content, previous.RecordID)
+		claimed := claimedByZone[zone.ID]
+		if claimed == nil {
+			claimed = make(map[string]bool)
+			claimedByZone[zone.ID] = claimed
+		}
+		var preferredID string
+		if previous.ZoneID == zone.ID {
+			preferredID = previous.RecordID
+		}
+		recordID, ensureErr := ensureProbeDDNSCloudflareRecord(ctx, token, zone.ID, item.domain, item.recordType, item.content, preferredID, item.familyIPs, claimed)
 		if ensureErr != nil {
 			operationErrors = append(operationErrors, fmt.Errorf("ensure %s %s %s: %w", item.domain, item.recordType, item.content, ensureErr))
+			failedDomains[item.domain] = true
 			if previous.RecordID != "" {
 				kept = append(kept, previous)
 			}
 			delete(current, key)
 			continue
 		}
+		claimed[recordID] = true
 		candidate.ZoneID = zone.ID
 		candidate.RecordID = recordID
 		kept = append(kept, candidate)
@@ -197,6 +213,13 @@ func reconcileProbeDDNSSource(ctx context.Context, token string, zones []probeDD
 	}
 
 	for _, stale := range current {
+		if claimedByZone[stale.ZoneID][stale.RecordID] {
+			continue
+		}
+		if failedDomains[stale.Domain] {
+			kept = append(kept, stale)
+			continue
+		}
 		if err := deleteProbeDDNSCloudflareRecord(ctx, token, stale.ZoneID, stale.RecordID); err != nil {
 			operationErrors = append(operationErrors, fmt.Errorf("delete stale %s %s %s: %w", stale.Domain, stale.RecordType, stale.Content, err))
 			kept = append(kept, stale)
@@ -269,15 +292,15 @@ func matchProbeDDNSCloudflareZone(domain string, zones []probeDDNSCloudflareZone
 	return probeDDNSCloudflareZone{}, fmt.Errorf("no accessible cloudflare zone matches %s", domain)
 }
 
-func ensureProbeDDNSCloudflareRecord(ctx context.Context, token, zoneID, domain, recordType, content, preferredID string) (string, error) {
-	if preferredID != "" {
+func ensureProbeDDNSCloudflareRecord(ctx context.Context, token, zoneID, domain, recordType, content, preferredID string, familyIPs []string, claimed map[string]bool) (string, error) {
+	usable := func(record probeDDNSCloudflareRecord) bool {
+		id := strings.TrimSpace(record.ID)
+		return id != "" && !claimed[id] && strings.EqualFold(record.Name, domain) &&
+			strings.EqualFold(record.Type, recordType) && probeDDNSCloudflareRecordIsManaged(record)
+	}
+	if preferredID != "" && !claimed[preferredID] {
 		record, err := getProbeDDNSCloudflareRecord(ctx, token, zoneID, preferredID)
-		if err == nil && strings.EqualFold(record.Name, domain) && strings.EqualFold(record.Type, recordType) && probeDDNSCloudflareRecordIsManaged(record) {
-			if strings.TrimSpace(record.Content) != content {
-				if err := updateProbeDDNSCloudflareRecord(ctx, token, zoneID, preferredID, domain, recordType, content); err != nil {
-					return "", err
-				}
-			}
+		if err == nil && usable(record) && strings.TrimSpace(record.Content) == content {
 			return preferredID, nil
 		}
 	}
@@ -285,10 +308,25 @@ func ensureProbeDDNSCloudflareRecord(ctx context.Context, token, zoneID, domain,
 	if err != nil {
 		return "", err
 	}
+	var reusableID string
 	for _, record := range records {
-		if strings.TrimSpace(record.Content) == content && probeDDNSCloudflareRecordIsManaged(record) {
+		if !usable(record) {
+			continue
+		}
+		recordContent := strings.TrimSpace(record.Content)
+		if recordContent == content {
 			return strings.TrimSpace(record.ID), nil
 		}
+		// Keep exact matches available for the remaining IPs in this family.
+		if reusableID == "" && !slices.Contains(familyIPs, recordContent) {
+			reusableID = strings.TrimSpace(record.ID)
+		}
+	}
+	if reusableID != "" {
+		if err := updateProbeDDNSCloudflareRecord(ctx, token, zoneID, reusableID, domain, recordType, content); err != nil {
+			return "", err
+		}
+		return reusableID, nil
 	}
 	return createProbeDDNSCloudflareRecord(ctx, token, zoneID, domain, recordType, content)
 }

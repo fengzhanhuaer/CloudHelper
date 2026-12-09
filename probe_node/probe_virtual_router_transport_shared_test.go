@@ -4,9 +4,6 @@ import (
 	"errors"
 	"testing"
 	"time"
-
-	"github.com/cloudhelper/probe_node/internal/tcpwindow"
-	"github.com/quic-go/quic-go"
 )
 
 func TestProbeRouteTCPConnTuningShouldLog(t *testing.T) {
@@ -18,22 +15,6 @@ func TestProbeRouteTCPConnTuningShouldLog(t *testing.T) {
 	}
 	if !probeRouteTCPConnTuningShouldLog("ok", errors.New("set buffer failed")) {
 		t.Fatal("socket tuning errors should be logged even when hint is ok")
-	}
-}
-
-func TestProbeQUICConnectionsShareReceiveWindow(t *testing.T) {
-	var pool probeQUICWindowPool
-	one, two, three := new(quic.Conn), new(quic.Conn), new(quic.Conn)
-	initial := uint64(probeRouteRelayQUICInitialConnectionWindow)
-	if !pool.reserve(one, initial, true) || !pool.reserve(two, initial, true) {
-		t.Fatal("connections could not use available initial budget")
-	}
-	if !pool.grow(one, tcpwindow.Payload-2*initial) || pool.grow(two, 1) || pool.reserve(three, initial, true) {
-		t.Fatal("QUIC allowed independent allocation beyond the shared budget")
-	}
-	pool.release(one)
-	if !pool.reserve(three, initial, true) || pool.grow(one, 1) {
-		t.Fatal("budget was not correctly recovered when the connection closed")
 	}
 }
 
@@ -52,11 +33,11 @@ func TestProbeRouteHTTP3StreamOpenTimeoutPreservesCallerBudget(t *testing.T) {
 
 func TestNewProbeRouteQUICConfigKeepsIdleCarriersAlive(t *testing.T) {
 	config := newProbeRouteQUICConfig(7)
-	if config.KeepAlivePeriod != probeRouteRelayQUICKeepAlivePeriod {
-		t.Fatalf("keepalive=%s, want %s", config.KeepAlivePeriod, probeRouteRelayQUICKeepAlivePeriod)
+	if config.KeepAlivePeriod != 15*time.Second {
+		t.Fatalf("keepalive=%s, want 15s", config.KeepAlivePeriod)
 	}
-	if config.MaxIdleTimeout != probeRouteRelayQUICMaxIdleTimeout {
-		t.Fatalf("idle timeout=%s, want %s", config.MaxIdleTimeout, probeRouteRelayQUICMaxIdleTimeout)
+	if config.MaxIdleTimeout != 2*time.Minute {
+		t.Fatalf("idle timeout=%s, want 2m", config.MaxIdleTimeout)
 	}
 	if config.KeepAlivePeriod >= config.MaxIdleTimeout {
 		t.Fatalf("keepalive=%s must be shorter than idle timeout=%s", config.KeepAlivePeriod, config.MaxIdleTimeout)

@@ -6,6 +6,7 @@ base=/jffs/cloudhelper-router
 release=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 case "$release" in "$base"/releases/*) ;; *) echo 'Invalid plugin release path' >&2; exit 1;; esac
 stored_binary=$release/cloudhelper-router-plugin
+export CHVR_QUIC_HELPER="$release/quic-carrier"
 local_root=/usr/local
 binary=$local_root/cloudhelper-router/cloudhelper-router-plugin
 runtime=/var/run/cloudhelper-router

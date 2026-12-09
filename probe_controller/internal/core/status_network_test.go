@@ -4,11 +4,79 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestDashboardProbeVisibilityHidesPublicViewsWithoutStoppingMonitoring(t *testing.T) {
+	t.Cleanup(SetProbeNodesAndNetworkMonitorTasksForTest(map[int]string{1: "private-probe", 2: "public-probe"}, map[string]string{"latency": "外网"}))
+	t.Cleanup(SetProbeNetworkMonitorResultStorePathForTest(filepath.Join(t.TempDir(), "results")))
+	t.Cleanup(setProbeTrafficStoreDirForTest(t.TempDir()))
+	ResetProbeRuntimeStoreForTest()
+	t.Cleanup(ResetProbeRuntimeStoreForTest)
+	ProbeStore.path = filepath.Join(t.TempDir(), "probe.json")
+	ProbeStore.data.NetworkMesh = probeNetworkMeshConfig{
+		Links: []probeNetworkMeshLink{{SourceNodeID: "1", TargetNodeID: "2", IPv4: true}},
+	}
+	UpdateProbeRuntimeReportForTest("1", 10)
+	UpdateProbeRuntimeReportForTest("2", 11)
+	timestamp := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
+	if err := AppendProbeNetworkMonitorResultForTest("1", "latency", timestamp, 12, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	checkDashboard := func(visible bool) {
+		t.Helper()
+		for _, view := range []struct {
+			path    string
+			handler http.HandlerFunc
+		}{
+			{"/dashboard/probes", dashboardProbesHandler},
+			{"/dashboard/network?scale=minute", dashboardNetworkHandler},
+			{"/dashboard/mesh", dashboardMeshHandler},
+		} {
+			rr := httptest.NewRecorder()
+			view.handler(rr, httptest.NewRequest(http.MethodGet, view.path, nil))
+			if rr.Code != http.StatusOK || strings.Contains(rr.Body.String(), "private-probe") != visible {
+				t.Fatalf("%s: expected visibility %t, got HTTP %d body %s", view.path, visible, rr.Code, rr.Body.String())
+			}
+		}
+	}
+	edit := func(field string) {
+		t.Helper()
+		rr := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/mng/api/probe/node/update",
+			strings.NewReader(`{"node_no":1,"node_name":"private-probe","target_system":"linux"`+field+`}`))
+		mngProbeNodeUpdateHandler(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("update HTTP %d: %s", rr.Code, rr.Body.String())
+		}
+	}
+
+	checkDashboard(true)
+	edit(`,"show_on_dashboard":false`)
+	checkDashboard(false)
+	if node := loadProbeNodesLocked()[0]; !isProbeMeshEligibleNode(node) {
+		t.Fatal("hiding the probe should leave it eligible for mesh monitoring")
+	}
+	edit("")
+	data, err := os.ReadFile(ProbeStore.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored probeConfigData
+	if err := json.Unmarshal(data, &stored); err != nil {
+		t.Fatal(err)
+	}
+	if node := stored.ProbeNodes[0]; node.ShowOnDashboard == nil || *node.ShowOnDashboard {
+		t.Fatalf("update with omitted visibility reset the stored preference: %+v", node.ShowOnDashboard)
+	}
+	edit(`,"show_on_dashboard":true`)
+	checkDashboard(true)
+}
 
 func TestDashboardProbeNetworkLatestAndPublicContract(t *testing.T) {
 	restore := SetProbeNodesAndNetworkMonitorTasksForTest(map[int]string{1: "probe"}, map[string]string{"a": "外网", "b": "待采样", "c": "停用", "d": "其他节点"})

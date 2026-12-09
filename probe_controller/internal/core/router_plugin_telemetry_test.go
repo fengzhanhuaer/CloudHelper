@@ -32,8 +32,19 @@ func TestRouterPluginTelemetryInterop(t *testing.T) {
 		if route.RouteID != expectedRoute {
 			t.Fatalf("runtime route=%s, want %s", route.RouteID, expectedRoute)
 		}
-		if route.Role != "virtual_router" || route.RouteLayer != "tls-direct" || route.VirtualRouter == nil || route.BridgeStatus == nil || len(route.BridgeSessions) != 1 {
+		mode, transport := "auto", "tls-direct"
+		if i == 2 {
+			mode, transport = "http3", "quic-webtransport"
+		}
+		if route.Role != "virtual_router" || route.RouteLayer != mode || route.VirtualRouter == nil || route.BridgeStatus == nil || len(route.BridgeSessions) != 1 {
 			t.Fatalf("missing router runtime: %+v", route)
+		}
+		state := route.NextState
+		if i%2 != 0 {
+			state = route.PrevState
+		}
+		if state == nil || state.SelectedProtocol != transport {
+			t.Fatalf("route %d transport=%+v, want %s", i, state, transport)
 		}
 		for _, session := range route.BridgeSessions {
 			if session.RouteID != route.RouteID || session.ConnectedMS < 2500 || session.RTTMS != 12 || session.SessionID == "" {

@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "engine.h"
+#include "transport.h"
 #include <errno.h>
 #include <arpa/inet.h>
 #include <poll.h>
@@ -140,7 +141,7 @@ static void write_done(vr_link *l)
 }
 
 static int connected(vr_engine *e,const char *peer)
-{for(size_t i=0;i<e->link_count;i++)if(e->links[i].ssl&&!strcmp(e->links[i].peer,peer))return 1;return 0;}
+{for(size_t i=0;i<e->link_count;i++)if(vr_link_live(&e->links[i])&&!strcmp(e->links[i].peer,peer))return 1;return 0;}
 
 int vr_links_add(vr_engine *e,json_object *rule)
 {
@@ -229,14 +230,15 @@ json_object *vr_links_status(vr_engine *e)
     for(size_t i=0;i<e->link_count;i++) {
         vr_link *base=&e->links[i];if(!base->rule||base->slot)continue;
         json_object *row=json_object_new_object(),*slots=json_object_new_array(),*carriers=json_object_new_array();
-        uint64_t tx=0,rx=0,rtt=0,pressure_reports=0;int count=0;const char *error=base->error;
+        uint64_t tx=0,rx=0,rtt=0,pressure_reports=0;int count=0;const char *error=base->error,*transport=VR_DIRECT_TRANSPORT;
         for(size_t j=0;j<e->link_count;j++) {
             vr_link *l=&e->links[j];if(strcmp(l->route,base->route))continue;
             tx+=l->tx;rx+=l->rx;pressure_reports+=l->tun_pressure_reports;
-            if(l->ssl){count++;json_object_array_add(slots,json_object_new_int(l->slot));if(!rtt)rtt=l->rtt;}
+            if(vr_link_live(l)){if(!count)transport=vr_link_transport(l);count++;json_object_array_add(slots,json_object_new_int(l->slot));if(!rtt)rtt=l->rtt;}
             json_object *v=json_object_new_object();
             json_object_object_add(v,"slot",json_object_new_int(l->slot));
-            json_object_object_add(v,"state",json_object_new_string(l->ssl?"connected":"disconnected"));
+            json_object_object_add(v,"state",json_object_new_string(vr_link_live(l)?"connected":"disconnected"));
+            json_object_object_add(v,"transport",json_object_new_string(vr_link_live(l)?vr_link_transport(l):""));
             json_object_object_add(v,"tx_bytes",json_object_new_int64((int64_t)l->tx));
             json_object_object_add(v,"rx_bytes",json_object_new_int64((int64_t)l->rx));
             json_object_object_add(v,"queue_bytes",json_object_new_int64((int64_t)l->used));
@@ -258,7 +260,7 @@ json_object *vr_links_status(vr_engine *e)
         json_object_object_add(row,"state",json_object_new_string(count?"connected":"disconnected"));
         const char *domain=vr_string(base->rule,!strcmp(base->peer,vr_string(base->rule,"from_node_id"))?"from_service_domain":"to_service_domain");
         json_object_object_add(row,"domain",json_object_new_string(domain));
-        json_object_object_add(row,"transport",json_object_new_string(VR_DIRECT_TRANSPORT));
+        json_object_object_add(row,"transport",json_object_new_string(transport));
         json_object_object_add(row,"error",json_object_new_string(count?"":error));
         json_object_object_add(row,"rtt_ms",json_object_new_int64((int64_t)rtt));
         json_object_object_add(row,"tx_bytes",json_object_new_int64((int64_t)tx));
@@ -326,7 +328,7 @@ static vr_packet_cache *packet_cache_find(vr_engine *e,const uint8_t *p,size_t n
     if(!c->control_len||memcmp(c->key,key,sizeof(key)))return NULL;
     if(p[9]==6&&(p[(p[0]&15u)*4u+13]&2)){c->control_len=0;return NULL;}
     if(c->revision!=e->policy_revision||c->count<2||c->count>VR_PATH_HOPS+1||c->link<0||(size_t)c->link>=e->link_count)return NULL;
-    vr_link *l=&e->links[c->link];if(!l->ssl||l->session!=c->session)return NULL;
+    vr_link *l=&e->links[c->link];if(!vr_link_live(l)||l->session!=c->session)return NULL;
     if(c->binding>=0&&c->binding<VR_NAT_MAX) {
         vr_flow_binding *b=&e->bindings[c->binding];
         if(b->hash==c->hash&&b->session==c->session&&b->link==c->link)b->used=vr_millis();
@@ -366,7 +368,7 @@ static vr_link *best_route_for_user(vr_engine *e,const char *peer,const char *us
 {
     vr_link *best=NULL;
     for(size_t i=0;i<e->link_count;i++) {
-        vr_link *l=&e->links[i];if(!l->ssl||strcmp(peer,l->peer)||!owner_matches(l,user))continue;
+        vr_link *l=&e->links[i];if(!vr_link_live(l)||strcmp(peer,l->peer)||!owner_matches(l,user))continue;
         if(!best || (l->rtt && (!best->rtt || l->rtt<best->rtt)) ||
            (l->rtt==best->rtt && strcmp(l->route,best->route)<0))best=l;
     }
@@ -383,13 +385,13 @@ static vr_link *carrier_select_for_user(vr_engine *e,const char *peer,const vr_f
         vr_flow_binding *b=&e->bindings[i];
         if(b->used&&b->hash==hash&&b->link>=0&&(size_t)b->link<e->link_count) {
             vr_link *l=&e->links[b->link];
-            if(l->ssl&&l->session==b->session&&!strcmp(peer,l->peer)&&owner_matches(l,user)){b->used=vr_millis();return l;}
+            if(vr_link_live(l)&&l->session==b->session&&!strcmp(peer,l->peer)&&owner_matches(l,user)){b->used=vr_millis();return l;}
         }
         if(b->used<oldest->used)oldest=b;
     }
     vr_link *best=best_route_for_user(e,peer,user);if(!best)return NULL;
     vr_link *active[VR_CARRIER_SLOTS];size_t count=0;
-    for(size_t i=0;i<e->link_count;i++)if(e->links[i].ssl&&!strcmp(best->route,e->links[i].route)&&owner_matches(&e->links[i],user)&&count<VR_CARRIER_SLOTS)active[count++]=&e->links[i];
+    for(size_t i=0;i<e->link_count;i++)if(vr_link_live(&e->links[i])&&!strcmp(best->route,e->links[i].route)&&owner_matches(&e->links[i],user)&&count<VR_CARRIER_SLOTS)active[count++]=&e->links[i];
     if(!flow)return active[0];
     vr_link *base=best-best->slot,*chosen=active[0];
     for(size_t i=0;i<count;i++)if((unsigned)active[i]->slot==base->next_flow_slot){chosen=active[i];break;}
@@ -436,7 +438,7 @@ static vr_link *path_carrier_select(vr_engine *e,const char *peer,const vr_frame
     vr_link *best=NULL;
     for(size_t i=0;i<e->link_count;i++) {
         vr_link *l=&e->links[i];
-        if(!l->ssl||strcmp(peer,l->peer)||!path_owned_by_link(e,l,path,n))continue;
+        if(!vr_link_live(l)||strcmp(peer,l->peer)||!path_owned_by_link(e,l,path,n))continue;
         if(!best || (l->rtt && (!best->rtt || l->rtt<best->rtt)) ||
            (l->rtt==best->rtt && strcmp(l->route,best->route)<0))best=l;
     }
@@ -534,7 +536,7 @@ int vr_packet_path(vr_engine *e,const char *target,const uint8_t *packet,size_t 
     for(size_t i=0;i<VR_NAT_MAX;i++) {
         vr_flow_binding *b=&e->bindings[i];
         if(!b->used||b->hash!=hash||b->revision!=e->policy_revision||b->count<2||b->count>VR_PATH_HOPS+1||b->link<0||(size_t)b->link>=e->link_count)continue;
-        vr_link *l=&e->links[b->link];if(!l->ssl||l->session!=b->session)continue;
+        vr_link *l=&e->links[b->link];if(!vr_link_live(l)||l->session!=b->session)continue;
         int valid=1;for(size_t k=0;k<b->count;k++)if(vr_copy(path[k],129,vr_string(json_object_array_get_idx(nodes,b->nodes[k]),"node_id")))valid=0;
         if(!valid||strcmp(path[0],e->config.node_id)||strcmp(path[b->count-1],target))continue;
         for(size_t k=1;k<b->count;k++)if(!adjacent(e,path[k-1],path[k]))valid=0;
@@ -562,8 +564,8 @@ void vr_link_close(vr_link *l,const char *error)
         if(c->control_len&&c->link>=0&&(size_t)c->link<l->engine->link_count&& &l->engine->links[c->link]==l)c->control_len=0;
     }
     if(l->tx_backlog_since){uint64_t span=vr_millis()-l->tx_backlog_since;if(span>l->tx_backlog_peak_ms)l->tx_backlog_peak_ms=span;l->tx_backlog_since=0;}
-    if(l->ssl&&*error){char event[240];snprintf(event,sizeof(event),"Peer %.32s slot %d disconnected: %.96s",l->peer,l->slot,error);vr_service_log(l->engine->service,"link",event);}
-    SSL_free(l->ssl);l->ssl=NULL;if(l->fd>=0)close(l->fd);l->fd=-1;
+    if(vr_link_live(l)&&*error){char event[240];snprintf(event,sizeof(event),"Peer %.32s slot %d disconnected: %.96s",l->peer,l->slot,error);vr_service_log(l->engine->service,"link",event);}
+    SSL_free(l->ssl);l->ssl=NULL;l->quic=0;if(l->fd>=0)close(l->fd);l->fd=-1;
     if(l->writing)write_done(l);
     while(l->tx_retry_head){free(pop_retry_frame(l));l->tx_retry_dropped++;}
     l->rx_waiting_for=NULL;
@@ -692,7 +694,7 @@ static void promote_retry_frames(vr_link *l,uint64_t now)
 
 int vr_link_queue(vr_link *l,const void *bytes,size_t n)
 {
-    if(!l->ssl||!n||n>VR_TX_CAP-sizeof(vr_tx_frame))return -1;
+    if(!vr_link_live(l)||!n||n>VR_TX_CAP-sizeof(vr_tx_frame))return -1;
     const uint8_t *wire=bytes;
     unsigned type=UINT16_MAX,sub=0;
     if(n>=12&&wire[0]==0x56&&wire[1]==0x52){type=((unsigned)wire[2]<<8)|wire[3];sub=((unsigned)wire[4]<<8)|wire[5];}
@@ -701,7 +703,7 @@ int vr_link_queue(vr_link *l,const void *bytes,size_t n)
 
 static int link_frame(vr_link *l,const vr_frame *f)
 {
-    if(!l||!l->ssl||f->control_len>VR_CONTROL_MAX||f->data_len>VR_DATA_MAX)return -1;
+    if(!l||!vr_link_live(l)||f->control_len>VR_CONTROL_MAX||f->data_len>VR_DATA_MAX)return -1;
     size_t n=12+f->control_len+f->data_len;
     int can_wait=l->engine&&f->main==1&&f->sub==1&&f->data_len<=2048;
     if(can_wait&&l->tx_retry_head)return defer_ip_frame(l,f,n);
@@ -879,10 +881,15 @@ static void link_read(vr_link *l)
     uint64_t start=vr_millis();
     for(unsigned batch=0;batch<16;batch++) {
         ERR_clear_error();errno=0;
-        uint8_t bytes[16384];int n=SSL_read(l->ssl,bytes,sizeof(bytes));
+        uint8_t bytes[16384];
+        int n=l->quic?(int)recv(l->fd,bytes,sizeof(bytes),0):SSL_read(l->ssl,bytes,sizeof(bytes));
         if(n>0){l->rx+=(unsigned)n;l->last_rx=vr_millis();*l->error=0;
             int rc=vr_decoder_feed(l->decoder,bytes,(size_t)n,vr_link_receive,l);
             if(rc){char detail[96];snprintf(detail,sizeof(detail),"invalid direct carrier frame (%d)",rc);vr_link_close(l,detail);return;}}
+        else if(l->quic) {
+            if(n<0&&(errno==EAGAIN||errno==EINTR))break;
+            vr_link_close(l,"QUIC carrier receive ended");return;
+        }
         else {int error=SSL_get_error(l->ssl,n);if(error!=SSL_ERROR_WANT_READ&&error!=SSL_ERROR_WANT_WRITE){char detail[96];vr_tls_error(detail,sizeof(detail),"receive",error);vr_link_close(l,detail);return;}break;}
         if(vr_link_rx_paused(l)||vr_millis()-start>=2)break;
     }
@@ -896,12 +903,16 @@ static void link_write(vr_link *l)
         vr_tx_frame *f=next_write(l);if(!f)break;
         size_t n=l->write_pending;
         if(!n){n=f->length-l->write_offset;if(n>VR_TX_WRITE_MAX)n=VR_TX_WRITE_MAX;l->write_pending=n;}
-        ERR_clear_error();errno=0;int sent=SSL_write(l->ssl,f->bytes+l->write_offset,(int)n);
+        ERR_clear_error();errno=0;int sent=l->quic?(int)send(l->fd,f->bytes+l->write_offset,n,MSG_NOSIGNAL):SSL_write(l->ssl,f->bytes+l->write_offset,(int)n);
         if(sent>0) {
             l->used-=(size_t)sent;l->tx_bytes[f->lane]-=(size_t)sent;
             l->write_offset+=(size_t)sent;l->write_pending=0;l->write_events=0;l->tx+=(unsigned)sent;
             budget=(size_t)sent<budget?budget-(size_t)sent:0;
             if(l->write_offset==f->length){write_done(l);if(l->tx_retry_head)promote_retry_frames(l,vr_millis());}
+        } else if(l->quic) {
+            if(sent<0&&(errno==EAGAIN||errno==EINTR))l->write_events=POLLOUT;
+            else vr_link_close(l,"QUIC carrier send ended");
+            break;
         } else {
             int error=SSL_get_error(l->ssl,sent);
             if(error==SSL_ERROR_WANT_READ)l->write_events=POLLIN;
@@ -915,7 +926,7 @@ static void link_write(vr_link *l)
 void vr_links_close_failed(vr_link *links, size_t count, const struct pollfd *fds)
 {
     for (size_t i = 0; i < count; i++) {
-        if (links[i].ssl && (fds[i].revents & (POLLERR | POLLHUP | POLLNVAL)))
+        if (vr_link_live(&links[i]) && (fds[i].revents & (POLLERR | POLLHUP | POLLNVAL)))
             vr_link_close(&links[i], "connection closed");
     }
 }
@@ -926,7 +937,7 @@ void vr_links_poll(vr_link *links, size_t count, const struct pollfd *fds)
        Give that carrier one nonblocking write before processing incoming TLS. */
     for (size_t i = 0; i < count; i++) {
         vr_link *l = &links[i];
-        if (!l->ssl) continue;
+        if (!vr_link_live(l)) continue;
         if(l->tx_retry_head)promote_retry_frames(l,vr_millis());
         short interest = l->write_events ? l->write_events : POLLOUT;
         int newly_queued = !l->write_events && !(fds[i].events & POLLOUT);
@@ -938,8 +949,8 @@ void vr_links_poll(vr_link *links, size_t count, const struct pollfd *fds)
        A write waiting for TLS handshake input owns that read readiness. */
     for (size_t i = 0; i < count; i++) {
         vr_link *l = &links[i];
-        if (l->ssl && l->write_events != POLLIN && !vr_link_rx_paused(l) &&
-            ((fds[i].revents & POLLIN) || SSL_pending(l->ssl)))
+        if (vr_link_live(l) && l->write_events != POLLIN && !vr_link_rx_paused(l) &&
+            ((fds[i].revents & POLLIN) || (l->ssl && SSL_pending(l->ssl))))
             link_read(l);
     }
 }
@@ -965,7 +976,7 @@ static int relay_request_line(const char *header,const char *route)
     return n>0 && n<(int)sizeof(expected) && !strncmp(header,expected,(size_t)n);
 }
 
-static int accept_auth(vr_link *l,const char *header,time_t *expiry)
+static int accept_auth(vr_link *l,const char *header,const char *method,time_t *expiry)
 {
     char auth[300],nonce_mac[128],source[129],role[32],ticket[8193],mode[32];
     if(!vr_http_field(header,"Authorization",auth,sizeof(auth)) || strncmp(auth,"Bearer ",7) || strlen(auth+7)<16 || strlen(auth+7)>256 ||
@@ -976,7 +987,7 @@ static int accept_auth(vr_link *l,const char *header,time_t *expiry)
         !vr_http_field(header,"X-Codex-User-Auth-Ticket",ticket,sizeof(ticket)) ||
         !vr_http_field(header,"X-Codex-Auth-Mode",mode,sizeof(mode)) || strcmp(mode,"secret_hmac"))return -1;
     const char *secret=vr_string(l->rule,"secret");if(!*secret || strlen(secret)>1024)return -1;
-    char text[2048],expected[65];snprintf(text,sizeof(text),"%s\n%s\nGET\n%s\n%s\n%s",l->route,auth+7,VR_RELAY_PATH,source,role);
+    char text[2048],expected[65];snprintf(text,sizeof(text),"%s\n%s\n%s\n%s\n%s\n%s",l->route,auth+7,method,VR_RELAY_PATH,source,role);
     if(vr_hmac(secret,text,expected) || strlen(nonce_mac)!=64 || CRYPTO_memcmp(expected,nonce_mac,64) ||
         vr_ticket_verify(ticket,vr_string(l->rule,"user_public_key"),l->route,vr_string(l->rule,"from_node_id"),vr_string(l->rule,"to_node_id"),time(NULL),expiry))return -1;
     return 0;
@@ -1008,7 +1019,7 @@ static vr_link *accept_blocking(vr_engine *e,int fd)
     int slot=vr_carrier_slot(header);if(slot<0)goto fail;
     for(size_t i=0;i<e->link_count;i++)if(!strcmp(route,e->links[i].route)&&e->links[i].slot==slot){l=&e->links[i];break;}
     if(!l){reason="route or carrier slot not configured";goto fail;}
-    pthread_mutex_lock(&e->mutex);int auth=accept_auth(l,header,&expiry);pthread_mutex_unlock(&e->mutex);
+    pthread_mutex_lock(&e->mutex);int auth=accept_auth(l,header,"GET",&expiry);pthread_mutex_unlock(&e->mutex);
     vr_service_ip_result(e->service,&ip,!auth,vr_millis());
     if(auth){reason="HMAC or route ticket rejected";goto fail;}
     reason="private TLS response failed";
@@ -1025,15 +1036,125 @@ fail:;
     free(header);SSL_free(ssl);close(fd);return NULL;
 }
 
+static vr_link *accept_quic_blocking(vr_engine *e,int fd)
+{
+    uint64_t deadline=vr_millis()+2500;
+    json_object *offer=vr_quic_read_offer(fd,deadline);
+    const char *header=vr_string(offer,"headers");
+    const char *request="CONNECT " VR_RELAY_PATH " HTTP/3\r\n";
+    vr_ip ip;
+    char route[64];
+    int slot=-1;
+    int checked=0,authenticated=0;
+    time_t expiry=0;
+    vr_link *result=NULL;
+    if(!offer||vr_ip_parse(vr_string(offer,"remote"),&ip)||vr_service_ip_blocked(e->service,&ip,vr_millis())||
+       strncmp(header,request,strlen(request))||!vr_http_field(header,"X-Codex-Route-Id",route,sizeof(route))||
+       (slot=vr_carrier_slot(header))<0)goto reject;
+
+    pthread_mutex_lock(&e->mutex);
+    for(size_t i=0;i<e->link_count;i++) {
+        vr_link *link=&e->links[i];
+        if(!link->rule||link->slot!=slot||strcmp(link->route,route)||
+           strcmp(e->config.node_id,vr_string(link->rule,"to_node_id")))continue;
+        const char *mode=vr_string(link->rule,"route_layer");
+        if(!strcmp(mode,"http2")||!strcmp(mode,"websocket"))break;
+        checked=1;
+        authenticated=!accept_auth(link,header,"CONNECT",&expiry);
+        if(authenticated) {
+            result=calloc(1,sizeof(*result));
+            if(result) {
+                result->engine=e;result->fd=fd;result->slot=slot;
+                result->quic=1;result->binary_path=1;result->auth_expires=expiry;
+                strcpy(result->route,link->route);strcpy(result->peer,link->peer);
+            }
+        }
+        break;
+    }
+    pthread_mutex_unlock(&e->mutex);
+    if(checked)vr_service_ip_result(e->service,&ip,authenticated,vr_millis());
+    if(!result)goto reject;
+    json_object_put(offer);
+    if(vr_quic_accept_offer(fd,1,deadline)) {free(result);close(fd);return NULL;}
+    result->last_rx=vr_millis();
+    return result;
+reject:
+    (void)vr_quic_accept_offer(fd,0,deadline);
+    json_object_put(offer);
+    close(fd);
+    return NULL;
+}
+
+static void quic_header(json_object *headers,const char *name,const char *value)
+{
+    json_object *values=json_object_new_array();
+    json_object_array_add(values,json_object_new_string(value));
+    json_object_object_add(headers,name,values);
+}
+
+static int dial_quic(vr_link *l,const char *host,int port,const char *pin,const char *wan)
+{
+    vr_engine *e=l->engine;
+    const char *helper=getenv("CHVR_QUIC_HELPER");
+    if(!helper||!*helper||!*e->service->quic_socket||access(helper,X_OK))return -1;
+    char addresses[4][46];
+    int count=vr_resolve_transport(host,&e->config,wan,addresses);
+    if(count<1)return -1;
+    char nonce[49],bearer[56],text[1024],mac[65],slot[12];
+    if(vr_random_hex(nonce,24))return -1;
+    snprintf(text,sizeof(text),"%s\n%s\nCONNECT\n%s\n%s\nto_next",l->route,nonce,VR_RELAY_PATH,e->config.node_id);
+    if(vr_hmac(vr_string(l->rule,"secret"),text,mac))return -1;
+    snprintf(bearer,sizeof(bearer),"Bearer %s",nonce);
+    snprintf(slot,sizeof(slot),"%d",l->slot);
+    json_object *request=json_object_new_object(),*ips=json_object_new_array(),*headers=json_object_new_object();
+    json_object_object_add(request,"host",json_object_new_string(host));
+    json_object_object_add(request,"port",json_object_new_int(port));
+    json_object_object_add(request,"pin",json_object_new_string(pin));
+    json_object_object_add(request,"wan",json_object_new_string(wan));
+    json_object_object_add(request,"ips",ips);
+    for(int i=0;i<count;i++)json_object_array_add(ips,json_object_new_string(addresses[i]));
+    json_object_object_add(request,"headers",headers);
+    quic_header(headers,"Authorization",bearer);
+    quic_header(headers,"X-Codex-Route-Id",l->route);
+    quic_header(headers,"X-Codex-Api-Version","2025-03-22");
+    quic_header(headers,"X-Codex-Auth-Mode","secret_hmac");
+    quic_header(headers,"X-Codex-Relay-Mode","bridge");
+    quic_header(headers,"X-Codex-Relay-Role","to_next");
+    quic_header(headers,"X-Codex-Source-Node-Id",e->config.node_id);
+    quic_header(headers,"X-Codex-User-Auth-Ticket",vr_string(l->rule,"auth_ticket"));
+    quic_header(headers,"X-Codex-Vrouter-Carrier-Slot",slot);
+    quic_header(headers,"X-Codex-Mac",mac);
+    int fd=vr_quic_helper_dial(e->service,request);
+    json_object_put(request);
+    return fd;
+}
+
 static void dial_blocking(vr_link *l)
 {
     vr_engine *e=l->engine;vr_addresses addresses=vr_engine_addresses(e);json_object *r=l->rule;
-    if(l->ssl || strcmp(vr_string(r,"from_node_id"),e->config.node_id) || vr_millis()<l->retry)return;
+    if(vr_link_live(l) || strcmp(vr_string(r,"from_node_id"),e->config.node_id) || vr_millis()<l->retry)return;
     l->retry=vr_millis()+10000;
     const char *host=vr_string(r,"to_service_domain"),*pin=vr_string(r,"to_tls_spki_sha256");int port=json_object_get_int(vr_member(r,"to_service_port"));
     port=vr_policy_service_port(e->policy,vr_string(r,"to_node_id"),port);
     time_t expires;
     if(vr_ticket_verify(vr_string(r,"auth_ticket"),vr_string(r,"user_public_key"),l->route,vr_string(r,"from_node_id"),vr_string(r,"to_node_id"),time(NULL),&expires)){strcpy(l->error,"route ticket invalid or expired");return;}
+    const char *mode=vr_string(r,"route_layer");
+    int strict=!strcmp(mode,"http3");
+    if(strict||!*mode||!strcmp(mode,"auto")) {
+        int quic=dial_quic(l,host,port,pin,addresses.wan_if);
+        if(quic>=0) {
+            l->fd=quic;l->quic=1;l->binary_path=1;l->client=1;
+            l->last_rx=vr_millis();l->auth_expires=expires;*l->error=0;
+            char event[240];
+            snprintf(event,sizeof(event),"Peer %.32s slot %d %.120s:%d connected via QUIC",l->peer,l->slot,host,port);
+            vr_service_log(e->service,"link",event);
+            return;
+        }
+        if(strict||quic==-2) {
+            strcpy(l->error,quic==-2?"QUIC carrier authentication rejected":"QUIC carrier connection failed");
+            return;
+        }
+    }
     uint64_t deadline=vr_millis()+5000;int fd=-1;char event[240];
     SSL *ssl=vr_tls_connect_relay(host,port,pin,&e->config,addresses.wan_if,&fd,deadline);if(!ssl){strcpy(l->error,"DNS/TCP/TLS connection failed");
         snprintf(event,sizeof(event),"Peer %.32s %.120s:%d: %.64s",l->peer,host,port,l->error);vr_service_log(e->service,"link",event);return;}
@@ -1055,7 +1176,8 @@ fail:free(request);free(response);SSL_free(ssl);close(fd);strcpy(l->error,"carri
 static void *handshake_worker(void *arg)
 {
     vr_handshake *job=arg;vr_engine *e=job->engine;vr_link *result=NULL;
-    if(job->index<0)result=accept_blocking(e,job->fd);
+    if(job->index==-2)result=accept_quic_blocking(e,job->fd);
+    else if(job->index<0)result=accept_blocking(e,job->fd);
     else {
         result=calloc(1,sizeof(*result));
         if(result){vr_link *original=&e->links[job->index];result->engine=e;result->rule=original->rule;
@@ -1079,7 +1201,7 @@ static int start_handshake(vr_engine *e,int fd,int index)
 void vr_link_dial(vr_link *l)
 {
     vr_engine *e=l->engine;
-    if(!l->rule || l->ssl || vr_millis()<l->retry || strcmp(vr_string(l->rule,"from_node_id"),e->config.node_id))return;
+    if(!l->rule || vr_link_live(l) || vr_millis()<l->retry || strcmp(vr_string(l->rule,"from_node_id"),e->config.node_id))return;
     int index=(int)(l-e->links);
     for(size_t i=0;i<2;i++)if(e->handshakes[i].started&&e->handshakes[i].index==index)return;
     if(!start_handshake(e,-1,index))l->retry=vr_millis()+10000;
@@ -1089,6 +1211,17 @@ void vr_link_accept(vr_engine *e,int fd)
 {
     vr_ip ip;
     if(source_ip(fd,&ip)||vr_service_ip_blocked(e->service,&ip,vr_millis())||start_handshake(e,fd,-1))close(fd);
+}
+
+void vr_link_accept_quic(vr_engine *e,int fd)
+{
+    struct ucred cred;
+    socklen_t size=sizeof(cred);
+    pthread_mutex_lock(&e->service->mutex);
+    pid_t pid=e->service->quic_pid;
+    pthread_mutex_unlock(&e->service->mutex);
+    if(pid<=0||getsockopt(fd,SOL_SOCKET,SO_PEERCRED,&cred,&size)||
+       cred.uid!=geteuid()||cred.pid!=pid||start_handshake(e,fd,-2))close(fd);
 }
 
 void vr_handshakes_poll(vr_engine *e,int finish)
@@ -1101,20 +1234,27 @@ void vr_handshakes_poll(vr_engine *e,int finish)
         if(!result)continue;
         if(!finish)for(size_t j=0;j<e->link_count;j++) {
             vr_link *l=&e->links[j];if(strcmp(l->route,result->route)||l->slot!=result->slot)continue;
-            if(result->ssl) {
+            if(vr_link_live(result)) {
                 if(ensure_carrier_decoder(l))break;
                 /* Keep the charged decoder when a new TLS session replaces this slot. */
                 vr_decoder *decoder=l->decoder;l->decoder=NULL;
                 vr_link_close(l,"");l->decoder=decoder;
                 if(decoder->peak>l->rx_peak)l->rx_peak=decoder->peak;
                 decoder->used=decoder->needed=decoder->peak=0;
-                l->ssl=result->ssl;l->fd=result->fd;l->client=result->client;
-                carrier_socket(l->fd);
-                vr_tcp_windows_start(&l->windows,l->fd,vr_millis(),l->rx,l->tx);
+                l->ssl=result->ssl;l->quic=result->quic;l->fd=result->fd;l->client=result->client;
+                if(l->ssl) {
+                    carrier_socket(l->fd);
+                    vr_tcp_windows_start(&l->windows,l->fd,vr_millis(),l->rx,l->tx);
+                }
                 l->last_rx=result->last_rx;l->auth_expires=result->auth_expires;
                 l->binary_path=result->binary_path;l->keepalive_at=vr_millis();l->connected_at=l->keepalive_at;l->session=++e->carrier_session;l->opens++;*l->error=0;
-                result->ssl=NULL;result->fd=-1;
-            } else if(!l->ssl){snprintf(l->error,sizeof(l->error),"%s",result->error);l->retry=vr_millis()+10000;}
+                if(l->quic&&!l->client) {
+                    char event[128];
+                    snprintf(event,sizeof(event),"Peer %.40s slot %d accepted via QUIC",l->peer,l->slot);
+                    vr_service_log(e->service,"link",event);
+                }
+                result->ssl=NULL;result->quic=0;result->fd=-1;
+            } else if(!vr_link_live(l)){snprintf(l->error,sizeof(l->error),"%s",result->error);l->retry=vr_millis()+10000;}
             break;
         }
         vr_link_close(result,"");free(result);job->result=NULL;

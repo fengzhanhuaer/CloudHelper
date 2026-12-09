@@ -144,6 +144,42 @@ void vr_platform_carrier6_stop(void)
     RUN("ip6tables","-F","CHVR6_IN");RUN("ip6tables","-X","CHVR6_IN");
     *carrier6_lan=*carrier6_wan=0;carrier6_port=0;
 }
+
+void vr_platform_quic_stop(void)
+{
+    RUN("iptables","-D","INPUT","-j","CHVR_QUIC");
+    RUN("iptables","-F","CHVR_QUIC");RUN("iptables","-X","CHVR_QUIC");
+    RUN("ip6tables","-D","INPUT","-j","CHVR6_QUIC");
+    RUN("ip6tables","-F","CHVR6_QUIC");RUN("ip6tables","-X","CHVR6_QUIC");
+}
+
+static int quic_allow(const char *rule)
+{
+    int code=address_rule_run(rule,2);
+    return code==0?0:code==1?address_rule_run(rule,1):-1;
+}
+
+int vr_platform_quic_listen(const vr_config *c,const vr_addresses *a)
+{
+    char rule[256];
+    if(firewall_chain("filter","CHVR_QUIC"))return -1;
+    snprintf(rule,sizeof(rule),"iptables -t filter @ CHVR_QUIC -i %s -d %s -p udp --dport %d -j ACCEPT",a->lan_if,a->lan,c->port);
+    if(quic_allow(rule))return -1;
+    if(c->allow_wan&&*a->wan_if&&strcmp(a->lan_if,a->wan_if)) {
+        if(*a->wan) {
+            snprintf(rule,sizeof(rule),"iptables -t filter @ CHVR_QUIC -i %s -d %s -p udp --dport %d -j ACCEPT",a->wan_if,a->wan,c->port);
+            if(quic_allow(rule))return -1;
+        }
+        /* WAN-bound IPv6 socket does not receive LAN traffic. IPv6 firewall
+           setup may be unavailable on an IPv4-only firmware configuration. */
+        int has6=command_code((const char *const[]){"ip6tables","-t","filter","-n","-L","CHVR6_QUIC",NULL},NULL,0);
+        if(!has6||(has6==1&&!RUN("ip6tables","-N","CHVR6_QUIC"))) {
+            snprintf(rule,sizeof(rule),"ip6tables -t filter @ CHVR6_QUIC -i %s -p udp --dport %d -j ACCEPT",a->wan_if,c->port);
+            if(!quic_allow(rule))(void)quic_allow("ip6tables -t filter @ INPUT -j CHVR6_QUIC");
+        }
+    }
+    return quic_allow("iptables -t filter @ INPUT -j CHVR_QUIC");
+}
 int vr_platform_repair(const vr_config *c,const vr_addresses *a,const char *cidr)
 {
     address_plan *p=calloc(1,sizeof(*p));int result=-1;

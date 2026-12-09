@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"io"
 	"math/big"
@@ -184,12 +185,70 @@ func TestEnsureProbeDDNSCloudflareRecordDoesNotAdoptManualRecord(t *testing.T) {
 			}
 		})}
 	}
-	recordID, err := ensureProbeDDNSCloudflareRecord(context.Background(), "token", "zone", "node.example.com", "A", "1.1.1.1", "")
+	recordID, err := ensureProbeDDNSCloudflareRecord(context.Background(), "token", "zone", "node.example.com", "A", "1.1.1.1", "", nil, nil)
 	if err != nil {
 		t.Fatalf("ensure record: %v", err)
 	}
 	if !created || recordID != "managed" {
 		t.Fatalf("created=%v recordID=%q", created, recordID)
+	}
+}
+
+func TestReconcileProbeDDNSSourceTakesOverExistingRecords(t *testing.T) {
+	oldClient := probeDDNSCloudflareHTTPClient
+	t.Cleanup(func() { probeDDNSCloudflareHTTPClient = oldClient })
+	const domain = "node.example.com"
+	const recordsPath = "/client/v4/zones/zone/dns_records"
+	records := []probeDDNSCloudflareRecord{
+		{ID: "keep-a", Type: "A", Name: domain, Content: "10.0.0.3", Comment: probeDDNSCloudflareRecordComment},
+		{ID: "old-a", Type: "A", Name: domain, Content: "10.0.0.1", Comment: probeDDNSCloudflareRecordComment},
+		{ID: "old-aaaa", Type: "AAAA", Name: domain, Content: "2001:db8::1", Comment: probeDDNSCloudflareRecordComment},
+	}
+	updates := map[string]string{}
+	probeDDNSCloudflareHTTPClient = func() *http.Client {
+		return &http.Client{Transport: probeDDNSRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			switch {
+			case req.Method == http.MethodGet && req.URL.Path == recordsPath:
+				var matches []probeDDNSCloudflareRecord
+				for _, record := range records {
+					if req.URL.Query().Get("name") == record.Name && req.URL.Query().Get("type") == record.Type {
+						matches = append(matches, record)
+					}
+				}
+				raw, err := json.Marshal(map[string]any{"success": true, "result": matches})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return probeDDNSTestHTTPResponse(http.StatusOK, string(raw)), nil
+			case req.Method == http.MethodPut:
+				id := strings.TrimPrefix(req.URL.Path, recordsPath+"/")
+				var record probeDDNSCloudflareRecord
+				if err := json.NewDecoder(req.Body).Decode(&record); err != nil {
+					t.Fatal(err)
+				}
+				updates[id] = record.Content
+				return probeDDNSTestHTTPResponse(http.StatusOK, `{"success":true}`), nil
+			default:
+				t.Errorf("unexpected request: %s %s", req.Method, req.URL.Path)
+				return probeDDNSTestHTTPResponse(http.StatusMethodNotAllowed, `{}`), nil
+			}
+		})}
+	}
+	existing := []probeDDNSManagedRecord{{Source: "public", Domain: domain, RecordType: "A", Content: "10.0.0.1", ZoneID: "zone", RecordID: "old-a"}}
+	addresses := probeDDNSAddressSet{IPv4: []string{"10.0.0.2", "10.0.0.3"}, IPv6: []string{"2001:db8::2"}}
+	next, err := reconcileProbeDDNSSource(context.Background(), "token", []probeDDNSCloudflareZone{{ID: "zone", Name: "example.com"}}, "public", []string{domain}, addresses, existing)
+	if err != nil {
+		t.Fatalf("reconcile source: %v", err)
+	}
+	if want := map[string]string{"old-a": "10.0.0.2", "old-aaaa": "2001:db8::2"}; !reflect.DeepEqual(updates, want) {
+		t.Fatalf("updates=%v, want %v", updates, want)
+	}
+	got := map[string]string{}
+	for _, record := range next {
+		got[record.RecordID] = record.Content
+	}
+	if want := map[string]string{"old-a": "10.0.0.2", "keep-a": "10.0.0.3", "old-aaaa": "2001:db8::2"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("next=%v, want %v", got, want)
 	}
 }
 

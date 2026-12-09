@@ -313,7 +313,7 @@ func TestSubscriptionValidationAndCorruptStorage(t *testing.T) {
 
 func TestSubscriptionReminderWindowDailyDedupAndRestart(t *testing.T) {
 	now := subscriptionTestSetup(t)
-	item := subscriptionMustUpdate(t, subscriptionTestRequest(8), now)[0]
+	item := subscriptionMustUpdate(t, subscriptionTestRequest(32), now)[0]
 	calls := 0
 	send := func(_ context.Context, text string) error {
 		calls++
@@ -330,11 +330,11 @@ func TestSubscriptionReminderWindowDailyDedupAndRestart(t *testing.T) {
 	}
 	check(now)
 	if calls != 0 {
-		t.Fatal("sent before seven-day window")
+		t.Fatal("sent before one-month window")
 	}
 	check(now.AddDate(0, 0, 1))
 	if calls != 1 {
-		t.Fatal("did not send at seven-day boundary")
+		t.Fatal("did not send at one-month boundary")
 	}
 	check(now.AddDate(0, 0, 1).Add(time.Hour))
 	if calls != 1 {
@@ -347,15 +347,26 @@ func TestSubscriptionReminderWindowDailyDedupAndRestart(t *testing.T) {
 		t.Fatal("success not durable")
 	}
 	check(now.AddDate(0, 0, 2))
-	if calls != 2 {
-		t.Fatal("next-day reminder missing")
+	if calls != 1 {
+		t.Fatal("sent again before a full week")
 	}
-	check(now.AddDate(0, 0, 9))
+	check(now.AddDate(0, 0, 8))
+	check(now.AddDate(0, 0, 15))
+	check(now.AddDate(0, 0, 17))
 	if calls != 3 {
+		t.Fatal("expected weekly reminders before the final two weeks")
+	}
+	check(now.AddDate(0, 0, 18))
+	check(now.AddDate(0, 0, 19))
+	if calls != 5 {
+		t.Fatal("daily reminders did not start at the 14-day boundary")
+	}
+	check(now.AddDate(0, 0, 33))
+	if calls != 6 {
 		t.Fatal("overdue reminder missing")
 	}
-	check(now.AddDate(0, 0, 9))
-	if calls != 3 {
+	check(now.AddDate(0, 0, 33))
+	if calls != 6 {
 		t.Fatal("overdue duplicate")
 	}
 }

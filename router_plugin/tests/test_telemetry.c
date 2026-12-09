@@ -16,14 +16,18 @@ int main(int argc,char **argv)
     for(unsigned route=0;route<VR_LINK_MAX;route++) {
         char rule[512];snprintf(rule,sizeof(rule),"{\"id\":\"vrouter-test-%u\",\"name\":\"fixture-%u\",\"from_node_id\":\"%s\",\"to_node_id\":\"%s\",\"to_service_domain\":\"peer.example\",\"from_service_domain\":\"source.example\",\"to_service_port\":12040,\"from_service_port\":12041}",route,route,route%2?"8":"7",route%2?"7":"8");
         json_object *r=vr_json_parse(rule,strlen(rule));assert(r);json_object_array_add(rules,r);
+        int quic=route==2;
+        if(quic)json_object_object_add(r,"route_layer",json_object_new_string("http3"));
         for(unsigned slot=0;slot<VR_CARRIER_SLOTS;slot++) {
             vr_link *l=&e->links[e->link_count++];l->rule=r;l->fd=-1;l->slot=(int)slot;assert(!vr_route_id(vr_string(r,"id"),l->route));
             strcpy(l->peer,"8");l->client=!(route%2);l->connected_at=vr_millis()-2500;l->rtt=12;l->session=route*VR_CARRIER_SLOTS+slot+1;
-            /* Snapshot code only checks whether TLS is present; no TLS I/O. */
-            if(slot==0)l->ssl=(SSL *)1;else strcpy(l->error,"fixture disconnected");
+            /* The snapshot only inspects transport state. */
+            if(slot)strcpy(l->error,"fixture disconnected");
+            else if(quic)l->quic=1;
+            else l->ssl=(SSL *)1;
             l->used=128;l->tx_memory=256;l->tx_peak=1024;l->tx_memory_peak=1152;l->tx_enqueued=10;l->tx_dequeued=8;l->tx_full=2;
             l->tx_retry_held=6;l->tx_retry_recovered=4;l->tx_retry_dropped=2;
-            if(l->ssl){l->decoder=calloc(1,sizeof(*l->decoder));assert(l->decoder);l->decoder->used=5;l->decoder->peak=256;}
+            if(vr_link_live(l)){l->decoder=calloc(1,sizeof(*l->decoder));assert(l->decoder);l->decoder->used=5;l->decoder->peak=256;}
         }
     }
     vr_telemetry_publish(e);json_object *before=json_object_get(e->telemetry),*rows=vr_member(before,"relay_status"),*items=vr_member(vr_member(before,"virtual_router_buffers"),"items");

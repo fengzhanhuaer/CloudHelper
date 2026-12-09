@@ -34,7 +34,7 @@ typedef struct vr_link {
     char route[33],peer[129],error[96],ping_id[49];
     SSL *ssl;
     vr_tcp_windows windows;
-    int fd,client,slot,binary_path;
+    int fd,client,slot,binary_path,quic;
     uint64_t retry,rx,tx,last_rx,ping_time,rtt,keepalive_at,session;
     uint64_t connected_at,tx_enqueued,tx_dequeued,tx_full;
     uint64_t tx_wait_samples,tx_wait_total_ms,tx_wait_max_ms,tx_backlog_since,tx_backlog_peak_ms,tx_stats_reset_at;
@@ -58,6 +58,10 @@ typedef struct vr_link {
     unsigned business_since_bulk,next_flow_slot;
     short write_events;
 } vr_link;
+static inline int vr_link_live(const vr_link *link) { return link->ssl || link->quic; }
+static inline const char *vr_link_transport(const vr_link *link)
+{ return link->quic ? "quic-webtransport" : VR_DIRECT_TRANSPORT; }
+int vr_quic_helper_dial(vr_service *service, json_object *request);
 typedef struct {vr_engine *engine;pthread_t thread;int started,done,fd,index;vr_link *result;} vr_handshake;
 typedef struct {uint32_t hash;int link;uint64_t session,used;unsigned revision;uint8_t nodes[VR_PATH_HOPS+1],count;} vr_flow_binding;
 /* Bounded hot packet paths, only after full owner/path authorization. */
@@ -106,6 +110,8 @@ struct vr_engine {
     pthread_t public_ip_thread;int public_ip_started;
     vr_monitor *monitor;
     int tun,lan,wan,dns_udp,dns_tcp,platform_started,carrier6;
+    int quic_listener,quic_control;
+    char quic_accept_path[108],quic_cert_path[512];
     struct vr_tun_reader *tun_reader;
     struct vr_tun_writer *tun_writer;
     char carrier6_iface[16];
@@ -159,6 +165,11 @@ int vr_policy_apply_pending(vr_engine *e);
 vr_link *vr_carrier_select(vr_engine *e,const char *peer,const vr_frame *frame);
 json_object *vr_links_status(vr_engine *e);
 void vr_link_accept(vr_engine *e,int fd);
+void vr_link_accept_quic(vr_engine *e,int fd);
+void vr_quic_listen_sync(vr_engine *e);
+void vr_quic_listen_stop(vr_engine *e);
+json_object *vr_quic_read_offer(int fd,uint64_t deadline);
+int vr_quic_accept_offer(int fd,int accepted,uint64_t deadline);
 void vr_links_close_failed(vr_link *links, size_t count, const struct pollfd *fds);
 void vr_links_poll(vr_link *links, size_t count, const struct pollfd *fds);
 int vr_link_rx_paused(vr_link *link);

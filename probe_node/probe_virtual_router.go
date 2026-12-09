@@ -4640,7 +4640,7 @@ func runProbeVirtualRouterPhysicalCarrier(runtime *probeVirtualRouterRuntime, sl
 		return
 	}
 	recordProbeVirtualRouterRuntimeOpenSuccess(runtime.cfg.routeID, 0)
-	log.Printf("probe virtual router physical carrier connected: route=%s role=%s slot=%d session_id=%s remote=%s", strings.TrimSpace(runtime.cfg.routeID), probeVirtualRouterRuntimeRole, slot, strings.TrimSpace(sessionID), strings.TrimSpace(remoteAddr))
+	log.Printf("probe virtual router physical carrier connected: route=%s role=%s slot=%d session_id=%s remote=%s transport=%s", strings.TrimSpace(runtime.cfg.routeID), probeVirtualRouterRuntimeRole, slot, strings.TrimSpace(sessionID), strings.TrimSpace(remoteAddr), routewire.CarrierTransport(carrier))
 	<-token.done
 	log.Printf("probe virtual router physical carrier disconnected: route=%s role=%s slot=%d session_id=%s remote=%s %s", strings.TrimSpace(runtime.cfg.routeID), probeVirtualRouterRuntimeRole, slot, strings.TrimSpace(sessionID), strings.TrimSpace(remoteAddr), probeVirtualRouterFrameLinkCarrierStateString(link, token))
 }
@@ -8103,6 +8103,7 @@ func snapshotProbeVirtualRouterPhysicalCarriers(rt *probeVirtualRouterRuntime) [
 			ConnectedAt:    connectedAt,
 			ConnectedMS:    connectedMS,
 			StreamsCurrent: 0,
+			RTTMS:          routewire.CarrierRTTMS(carrier.conn),
 			Closed:         false,
 		})
 		carrier.mu.Unlock()

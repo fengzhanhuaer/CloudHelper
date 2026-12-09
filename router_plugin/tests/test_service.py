@@ -37,6 +37,17 @@ def start(binary, config, sock):
     raise AssertionError("management socket startup timeout")
 
 
+def wait_for_gateway_worker(path):
+    # The vendor NVRAM tool is absent on the test host. The worker reports
+    # that error once address discovery has run.
+    for _ in range(100):
+        response = request(path, {"action": "status"})
+        if response["status"].get("gateway_enabled") and response["status"].get("error"):
+            return response
+        time.sleep(.02)
+    raise AssertionError("Gateway-only worker never started")
+
+
 def main(binary):
     with tempfile.TemporaryDirectory(prefix="chvr-api-") as work:
         root = Path(work)
@@ -106,11 +117,7 @@ def main(binary):
             assert not response['config']['enabled']
             # Gateway-only mode must launch its worker with the router switch
             # off. This host has no vendor NVRAM, so discovery fails safely.
-            for _ in range(100):
-                observed=request(sock,{'action':'status'})
-                if observed['status'].get('error'):break
-                time.sleep(.02)
-            assert observed['status'].get('gateway_enabled') and observed['status'].get('error'), 'Gateway-only worker never started'
+            wait_for_gateway_worker(sock)
             invalid=dict(gateway,proxy_cidrs=["172.16.0.0/8"])
             assert not request(sock,{"action":"configure","csrf":response["csrf"],"config":{"gateway_proxy":invalid}})["ok"]
             assert request(sock,{"action":"status"})["config"]["gateway_proxy"]==saved
@@ -127,7 +134,7 @@ def main(binary):
             assert secret.encode() not in stdout + stderr
         proc = start(binary, config, sock)
         try:
-            response = request(sock, {"action": "status"})
+            response = wait_for_gateway_worker(sock)
             assert response["key_set"] and response["csrf"] != csrf
             assert response["config"]["node_id"] == "7"
             assert response["config"]["gateway_proxy"]==saved

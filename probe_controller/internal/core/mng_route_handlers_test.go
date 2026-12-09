@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -65,6 +66,53 @@ func TestMngRoutePageBootstrapsOnlyActiveTab(t *testing.T) {
 	if !strings.Contains(mngRoutePageHTML, "'/mng/api/route/virtual_router?omit_fake_ip_library=1'") {
 		t.Fatal("topology load does not omit the Fake IP library")
 	}
+}
+
+func TestMngRouteTopologyMatrixSelectionPersistsAcrossStoreReload(t *testing.T) {
+	oldStore := ProbeRouteConfigStore
+	t.Cleanup(func() { ProbeRouteConfigStore = oldStore })
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dataDir, probeRouteConfigStoreFile)
+	if err := os.WriteFile(path, []byte(`{"virtual_router":{"enabled":false}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	initProbeRouteConfigStore()
+
+	checkSelection := func(want []string) {
+		t.Helper()
+		result, err := getMngProbeVirtualRouterConfig(false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := result["topology_matrix_hidden_node_ids"].([]string); !ok || !slices.Equal(got, want) {
+			t.Fatalf("hidden nodes = %#v, want %v", result["topology_matrix_hidden_node_ids"], want)
+		}
+		if result["item"].(map[string]any)["enabled"] != false {
+			t.Fatal("matrix selection changed the virtual router configuration")
+		}
+	}
+	putSelection := func(body string, wantStatus int) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPut, "/mng/api/route/virtual_router/topology_matrix", strings.NewReader(body))
+		recorder := httptest.NewRecorder()
+		mngRouteVirtualRouterTopologyMatrixHandler(recorder, req)
+		if recorder.Code != wantStatus {
+			t.Fatalf("status = %d, want %d, body = %s", recorder.Code, wantStatus, recorder.Body.String())
+		}
+	}
+	checkSelection(nil)
+	putSelection(`{"hidden_node_ids":["9","25","09"]}`, http.StatusOK)
+	initProbeRouteConfigStore()
+	checkSelection([]string{"9", "25"})
+	putSelection(`{"hidden_node_ids":["0"]}`, http.StatusBadRequest)
+	putSelection(`{}`, http.StatusBadRequest)
+	checkSelection([]string{"9", "25"})
+	putSelection(`{"hidden_node_ids":[]}`, http.StatusOK)
+	initProbeRouteConfigStore()
+	checkSelection(nil)
 }
 
 func TestMngVirtualRouterSideStatsErrorIgnoresStaleErrorAfterBridgeReconnect(t *testing.T) {

@@ -19,24 +19,16 @@ func TestNormalizeTGAssistantNotifySettings(t *testing.T) {
 	if got.RenewalCheckHour != tgAssistantNotifyDefaultCheckHour {
 		t.Fatalf("expected default hour %d, got %d", tgAssistantNotifyDefaultCheckHour, got.RenewalCheckHour)
 	}
-	if len(got.RenewalThresholds) != 3 || got.RenewalThresholds[0] != 7 || got.RenewalThresholds[2] != 1 {
-		t.Fatalf("expected default thresholds [7 3 1], got %v", got.RenewalThresholds)
-	}
-
-	// Clamps and dedupe/sort.
+	// Clamp invalid values.
 	got = normalizeTGAssistantNotifySettings(tgAssistantNotifySettings{
 		OfflineDebounceSec: 99999,
 		RenewalCheckHour:   48,
-		RenewalThresholds:  []int{3, 3, 7, 0, -2, 1},
 	})
 	if got.OfflineDebounceSec != 3600 {
 		t.Fatalf("expected debounce clamped to 3600, got %d", got.OfflineDebounceSec)
 	}
 	if got.RenewalCheckHour != tgAssistantNotifyDefaultCheckHour {
 		t.Fatalf("expected hour reset to default, got %d", got.RenewalCheckHour)
-	}
-	if len(got.RenewalThresholds) != 3 || got.RenewalThresholds[0] != 7 || got.RenewalThresholds[2] != 1 {
-		t.Fatalf("expected deduped sorted [7 3 1], got %v", got.RenewalThresholds)
 	}
 }
 

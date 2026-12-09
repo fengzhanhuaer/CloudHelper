@@ -132,6 +132,7 @@ type mobileProbeRouteBridgeSessionSnapshot struct {
 	RemoteAddr          string `json:"remote_addr,omitempty"`
 	ConnectedAt         string `json:"connected_at,omitempty"`
 	ConnectedMS         int64  `json:"connected_ms,omitempty"`
+	RTTMS               int64  `json:"rtt_ms,omitempty"`
 	FramesSent          int64  `json:"frames_sent,omitempty"`
 	FrameBytesSent      int64  `json:"frame_bytes_sent,omitempty"`
 	FramesReceived      int64  `json:"frames_received,omitempty"`
@@ -168,7 +169,7 @@ func snapshotMobileVRouteRelayReports(configDir string) []mobileProbeRouteRelayR
 			RouteName:  strings.TrimSpace(rule.Name),
 			RouteType:  mobileProbeVirtualRouterRuntimeRole,
 			Role:       mobileProbeVirtualRouterRuntimeRole,
-			RouteLayer: routewire.DirectTransport,
+			RouteLayer: routewire.CarrierMode(rule.RouteLayer),
 			UpdatedAt:  now,
 			VirtualRouter: &mobileProbeVirtualRouterRuntimeStats{
 				TUNDataPlane: mobileVRouteVPNRuntimeRunning(),
@@ -261,7 +262,7 @@ func applyMobileVRouteCarrierReport(item *mobileProbeRouteRelayReportItem, carri
 	if item.NextState == nil {
 		item.NextState = &mobileProbeRouteRelayProtocolStateSnapshot{
 			Endpoint:         net.JoinHostPort(strings.TrimSpace(carrier.plan.RelayHost), strconv.Itoa(carrier.plan.RelayPort)),
-			SelectedProtocol: routewire.DirectTransport,
+			SelectedProtocol: routewire.CarrierTransport(carrier.conn),
 			SelectionReason:  "mobile_vroute_connected",
 			UpdatedAt:        firstNonEmptyString(lastActivityAt, now),
 		}
@@ -305,6 +306,7 @@ func applyMobileVRouteCarrierReport(item *mobileProbeRouteRelayReportItem, carri
 		RemoteAddr:          net.JoinHostPort(strings.TrimSpace(carrier.plan.RelayHost), strconv.Itoa(carrier.plan.RelayPort)),
 		ConnectedAt:         createdAt,
 		ConnectedMS:         mobileVRouteConnectedMS(carrier.createdUnixNS),
+		RTTMS:               routewire.CarrierRTTMS(carrier.conn),
 		FramesSent:          txFrames,
 		FrameBytesSent:      txBytes,
 		FramesReceived:      rxFrames,

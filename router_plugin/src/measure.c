@@ -110,8 +110,8 @@ void vr_measure_tick(vr_engine *e)
        the sender's final frame is delayed behind queued bulk traffic. */
     for(size_t i=0;i<4;i++)if(e->receives[i].message&&now>=e->receives[i].deadline)finish_receive(e,&e->receives[i]);
     for(size_t i=0;i<e->link_count;i++) {
-        vr_link *l=&e->links[i];if(!l->ssl || now-l->ping_time<20000)continue;
-        int primary=1;for(size_t j=0;j<i;j++)if(e->links[j].ssl&&!strcmp(l->route,e->links[j].route))primary=0;
+        vr_link *l=&e->links[i];if(!vr_link_live(l) || now-l->ping_time<20000)continue;
+        int primary=1;for(size_t j=0;j<i;j++)if(vr_link_live(&e->links[j])&&!strcmp(l->route,e->links[j].route))primary=0;
         if(!primary)continue;
         char path[VR_PATH_MAX][129]={{0}};strcpy(path[0],e->config.node_id);strcpy(path[1],l->peer);
         json_object *m=json_object_new_object();vr_random_hex(l->ping_id,24);l->ping_time=now;

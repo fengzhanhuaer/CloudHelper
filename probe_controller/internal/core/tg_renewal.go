@@ -5,10 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"math"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,11 +17,26 @@ const tgRenewalStateFile = "renewal_state.json"
 
 var renewalStateMu sync.Mutex
 
-// renewalNotifyState dedupes renewal reminders: Nodes[nodeKey][thresholdKey] stores
-// the ExpireAt value that the reminder was last sent for. When ExpireAt changes (a
-// renewal), the stored value no longer matches and the thresholds reset.
 type renewalNotifyState struct {
-	Nodes map[string]map[string]string `json:"nodes"`
+	// Keep legacy expiry notifications to avoid resending them after upgrade.
+	Nodes    map[string]map[string]string   `json:"nodes"`
+	LastSent map[string]renewalReminderSend `json:"last_sent,omitempty"`
+}
+
+type renewalReminderSend struct {
+	ExpireAt string    `json:"expire_at"`
+	SentAt   time.Time `json:"sent_at"`
+}
+
+func (s renewalNotifyState) shouldRemind(nodeKey, expiry string, now, expireTime time.Time) bool {
+	if !now.Before(expireTime) {
+		return s.Nodes[nodeKey]["expired"] != expiry
+	}
+	lastSent := s.LastSent[nodeKey]
+	if lastSent.ExpireAt != expiry {
+		lastSent.SentAt = time.Time{}
+	}
+	return expiryReminderDue(now, expireTime, lastSent.SentAt)
 }
 
 func initTGAssistantRenewalEngine() {
@@ -79,21 +92,25 @@ func runRenewalCheck(ctx context.Context) {
 				delete(state.Nodes, nodeKey)
 				changed = true
 			}
+			if _, exists := state.LastSent[nodeKey]; exists {
+				delete(state.LastSent, nodeKey)
+				changed = true
+			}
 			continue
 		}
 		expireTime, parsed := parseProbeExpireAt(expireRaw)
 		if !parsed {
 			continue
 		}
-		daysUntil := int(math.Floor(expireTime.Sub(now).Hours() / 24))
-		fired := state.Nodes[nodeKey]
-		key, fire := renewalKeyToFire(daysUntil, settings.RenewalThresholds, func(k string) bool {
-			return fired != nil && fired[k] == expireRaw
-		})
-		if !fire {
+		if !state.shouldRemind(nodeKey, expireRaw, now, expireTime) {
 			continue
 		}
 
+		expired := !now.Before(expireTime)
+		daysUntil := subscriptionDaysRemaining(expireTime, now)
+		if expired {
+			daysUntil = min(daysUntil, -1)
+		}
 		text := renewalNotificationText(node, daysUntil, expireRaw)
 		sendCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		_, _, err := tgNotifySendFunc(sendCtx, botAPIKey, chatID, text)
@@ -102,45 +119,22 @@ func runRenewalCheck(ctx context.Context) {
 			appendTGAssistantHistory("notify.renewal", accountID, false, fmt.Sprintf("node=%s err=%s", nodeKey, err.Error()))
 			continue
 		}
-		if fired == nil {
-			fired = map[string]string{}
+		if expired {
+			state.Nodes[nodeKey] = map[string]string{"expired": expireRaw}
+			delete(state.LastSent, nodeKey)
+		} else {
+			if state.LastSent == nil {
+				state.LastSent = make(map[string]renewalReminderSend)
+			}
+			state.LastSent[nodeKey] = renewalReminderSend{ExpireAt: expireRaw, SentAt: now.UTC()}
 		}
-		fired[key] = expireRaw
-		if state.Nodes == nil {
-			state.Nodes = map[string]map[string]string{}
-		}
-		state.Nodes[nodeKey] = fired
 		changed = true
-		appendTGAssistantHistory("notify.renewal", accountID, true, fmt.Sprintf("node=%s threshold=%s days=%d", nodeKey, key, daysUntil))
+		appendTGAssistantHistory("notify.renewal", accountID, true, fmt.Sprintf("node=%s days=%d", nodeKey, daysUntil))
 	}
 
 	if changed {
 		saveRenewalNotifyState(state)
 	}
-}
-
-// renewalKeyToFire returns the most urgent unfired threshold key for the given
-// days-until-expiry, or fire=false when nothing should be sent this run. It fires
-// at most one reminder per run so a freshly-added node does not blast 7/3/1 at once.
-func renewalKeyToFire(daysUntil int, thresholds []int, isFired func(string) bool) (string, bool) {
-	if daysUntil < 0 {
-		if !isFired("expired") {
-			return "expired", true
-		}
-		return "", false
-	}
-	asc := append([]int(nil), thresholds...)
-	sort.Ints(asc) // ascending = most urgent first
-	for _, t := range asc {
-		if t <= 0 || daysUntil > t {
-			continue
-		}
-		key := strconv.Itoa(t)
-		if !isFired(key) {
-			return key, true
-		}
-	}
-	return "", false
 }
 
 func renewalNotificationText(node probeNodeRecord, daysUntil int, expireRaw string) string {

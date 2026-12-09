@@ -30,7 +30,7 @@ func TestProbeExitTCPRelayReturnsAfterPeerReset(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		relayProbeVirtualRouterExitTCPConns(inbound, upstream)
+		relayProbeVirtualRouterExitTCPConns(inbound, upstream, nil)
 		close(done)
 	}()
 	if err := origin.SetWriteDeadline(time.Now().Add(time.Second)); err != nil {
