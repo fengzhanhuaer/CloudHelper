@@ -1029,10 +1029,10 @@ func relayProbeVirtualRouterExitTCPConnsWithDomain(inbound net.Conn, outbound ne
 		onDown = func(n uint64) { recordProbeVirtualRouterFakeIPDomainTraffic(fakeDomain, fakeIP, 0, n) }
 	}
 	go func() {
-		done <- pipeProbeVirtualRouterExitConnHalf(outbound, inbound, up, onUp)
+		done <- pipeProbeVirtualRouterExitConnHalfWithHook(outbound, inbound, up, onUp)
 	}()
 	go func() {
-		done <- pipeProbeVirtualRouterExitConnHalf(inbound, outbound, down, onDown)
+		done <- pipeProbeVirtualRouterExitConnHalfWithHook(inbound, outbound, down, onDown)
 	}()
 	// io.CopyBuffer returns nil on EOF. Any error requires a full close to
 	// interrupt the other direction, which may still be blocked on a read.
@@ -1048,7 +1048,11 @@ func relayProbeVirtualRouterExitTCPConnsWithDomain(inbound net.Conn, outbound ne
 	}
 }
 
-func pipeProbeVirtualRouterExitConnHalf(dst net.Conn, src net.Conn, counter *atomic.Uint64, onBytes func(uint64)) error {
+func pipeProbeVirtualRouterExitConnHalf(dst net.Conn, src net.Conn, counter *atomic.Uint64) error {
+	return pipeProbeVirtualRouterExitConnHalfWithHook(dst, src, counter, nil)
+}
+
+func pipeProbeVirtualRouterExitConnHalfWithHook(dst net.Conn, src net.Conn, counter *atomic.Uint64, onBytes func(uint64)) error {
 	buf := make([]byte, probeVirtualRouterExitTCPRelayCopyBufferBytes)
 	writer := io.Writer(dst)
 	if counter != nil || onBytes != nil {
