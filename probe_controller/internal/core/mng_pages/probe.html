@@ -89,8 +89,8 @@
     .mesh-node-chip.checked { border-color:rgba(88,166,255,.55); background:rgba(31,111,235,.14); color:#e6edf3; }
     .mesh-node-chip:hover { border-color:#58a6ff; }
     .mesh-matrix-wrap { width:fit-content; min-width:min(100%, 360px); max-width:100%; max-height:68vh; overflow:auto; border:1px solid #30363d; border-radius:10px; background:#0d1117; }
-    .mesh-matrix { width:max-content; border-collapse:separate; border-spacing:0; margin-top:0; table-layout:fixed; }
-    .mesh-matrix th, .mesh-matrix td { border-right:1px solid #21262d; border-bottom:1px solid #21262d; padding:6px 7px; vertical-align:middle; font-size:11.5px; }
+    .mesh-matrix { border-collapse:separate; border-spacing:0; margin-top:0; table-layout:fixed; }
+    .mesh-matrix th, .mesh-matrix td { border-right:1px solid #21262d; border-bottom:1px solid #21262d; padding:6px 7px; vertical-align:middle; font-size:11.5px; overflow:hidden; }
     .mesh-matrix thead th { position:sticky; top:0; z-index:4; background:#161b22; text-align:center; width:136px; min-width:136px; max-width:136px; }
     .mesh-matrix thead th.mesh-corner { left:0; z-index:6; text-align:left; width:156px; min-width:156px; max-width:156px; border-right:1px solid #30363d; border-bottom:1px solid #30363d; }
     .mesh-matrix tbody th.mesh-row-head { position:sticky; left:0; z-index:3; background:#161b22; text-align:left; width:156px; min-width:156px; max-width:156px; border-right:1px solid #30363d; }
@@ -1345,7 +1345,8 @@
         </tr>`;
       }).join('');
 
-      wrap.innerHTML = `<table class="mesh-matrix target-grid">
+      const netGridW = 156 + tasks.length * 168;
+      wrap.innerHTML = `<table class="mesh-matrix target-grid" style="width:${netGridW}px">
         <thead><tr><th class="mesh-corner">探针 ↓ \\ 测试目标 →</th>${theadCols}</tr></thead>
         <tbody>${tbodyRows}</tbody>
       </table>`;
@@ -1664,7 +1665,8 @@
         </tr>`;
       }).join('');
 
-      wrap.innerHTML = `<table class="mesh-matrix target-grid">
+      const rpGridW = 156 + tasks.length * 168;
+      wrap.innerHTML = `<table class="mesh-matrix target-grid" style="width:${rpGridW}px">
         <thead><tr><th class="mesh-corner">探针 ↓ \\ 探测目标 →</th>${theadCols}</tr></thead>
         <tbody>${tbodyRows}</tbody>
       </table>`;
@@ -2623,8 +2625,9 @@
         `;
       }).join('');
 
+      const meshGridW = 156 + nodes.length * 136;
       wrap.innerHTML = `
-        <table class="mesh-matrix">
+        <table class="mesh-matrix" style="width:${meshGridW}px">
           <thead>
             <tr>
               <th class="mesh-corner">源节点 ↓ \\ 目标节点 →</th>
