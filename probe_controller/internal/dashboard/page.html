@@ -999,7 +999,7 @@
         .probe-table td {
             padding: 10px 12px;
             border-bottom: 1px solid rgba(148, 163, 184, 0.08);
-            vertical-align: middle;
+            vertical-align: top;
         }
         .probe-table tr:last-child td {
             border-bottom: none;
@@ -1012,19 +1012,91 @@
         }
         .mini-bars {
             display: grid;
-            grid-template-columns: repeat(3, minmax(66px, 1fr));
-            gap: 8px;
+            grid-template-columns: repeat(2, minmax(92px, 1fr));
+            gap: 6px 10px;
         }
         .mini-bar-item {
             display: flex;
             flex-direction: column;
-            gap: 3px;
+            gap: 2px;
         }
         .mini-bar-top {
             display: flex;
             justify-content: space-between;
             font-size: 11px;
             color: var(--text-secondary);
+        }
+        .mini-bar-sub {
+            font-size: 10px;
+            color: var(--text-muted);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .table-net-list {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            min-width: 280px;
+        }
+        .table-net-row {
+            padding: 5px 7px;
+            border-radius: 7px;
+            background: rgba(15, 23, 36, 0.72);
+            border: 1px solid rgba(148, 163, 184, 0.12);
+        }
+        .table-net-row.stale {
+            opacity: 0.68;
+        }
+        .table-net-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 4px;
+            font-size: 11.5px;
+        }
+        .table-net-meta {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 10.5px;
+            color: var(--text-muted);
+            white-space: nowrap;
+        }
+        .table-net-row .hour24-strip {
+            height: 11px;
+            gap: 2px;
+        }
+        .table-net-row .hour24-cell {
+            border-radius: 2px;
+        }
+        .table-net-row .latency-val {
+            font-size: 11.5px;
+            min-width: 48px;
+        }
+        .table-traffic-list {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            min-width: 170px;
+        }
+        .table-traffic-row {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 11px;
+            white-space: nowrap;
+        }
+        .table-traffic-label {
+            color: var(--text-muted);
+            font-size: 10.5px;
+        }
+        .table-traffic-io {
+            font-size: 10.5px;
+            color: var(--text-secondary);
+            white-space: nowrap;
         }
         .mini-bar-track {
             height: 4px;
@@ -2101,20 +2173,15 @@
                 + '</div>';
         }
 
-        function renderProbeLatencySection(item, key) {
+        function buildProbeLatencyTaskRows(item, key, compact) {
             const network = Array.isArray(item.network) ? item.network : [];
-            if (!network.length) {
-                return '<div class="section-box">'
-                    + '<div class="section-head"><span class="section-title">24h 网络状态</span></div>'
-                    + '<div class="empty-hint">暂未分配拨测任务</div>'
-                    + '</div>';
-            }
-            const jumpBtn = '<button class="chart-jump-btn" type="button" data-jump-node="' + escapeHTML(key) + '">延迟曲线 ↗</button>';
+            if (!network.length) return '';
             const nowDate = new Date();
             const currentHourMS = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate(), nowDate.getHours(), 0, 0, 0).getTime();
             const nodeHourMap = state.hourly24Map.get(key);
+            const currentLocalHour = nowDate.getHours();
 
-            const rows = network.map((entry) => {
+            return network.map((entry) => {
                 const stale = !item.online || entry.stale;
                 const h = networkHealthStatus(entry.latency_avg_ms, entry.loss_percent, stale, entry.available);
                 const latText = formatLatencyDisplay(entry.latency_avg_ms, entry.loss_percent, entry.available);
@@ -2136,7 +2203,6 @@
                 const taskBuckets = (nodeHourMap && nodeHourMap.get(entry.task_id)) || null;
                 const slotData = [];
                 const validLatencies = [];
-                const currentLocalHour = nowDate.getHours();
                 for (let hour = 0; hour < 24; hour += 1) {
                     const dayDelta = hour > currentLocalHour ? -1 : 0;
                     const slotTs = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() + dayDelta, hour, 0, 0, 0).getTime();
@@ -2175,10 +2241,13 @@
                     return '<span class="hour24-cell" style="background:' + cls.color + '" data-h-tip="' + escapeHTML(tipText) + '"></span>';
                 }).join('');
 
-                return '<div class="latency-task-block' + (stale ? ' stale' : '') + '" style="--q-color:' + h.dotColor + ';--val-color:' + h.valueColor + '">'
-                    + '<div class="latency-task-head">'
+                const blockClass = compact ? 'table-net-row' : 'latency-task-block';
+                const headClass = compact ? 'table-net-head' : 'latency-task-head';
+                const metaClass = compact ? 'table-net-meta mono' : 'latency-task-meta mono';
+                return '<div class="' + blockClass + (stale ? ' stale' : '') + '" style="--q-color:' + h.dotColor + ';--val-color:' + h.valueColor + '">'
+                    + '<div class="' + headClass + '">'
                     + '<div class="latency-task"><span class="q-dot"></span><span class="latency-task-name" title="' + escapeHTML(taskDisplayName) + '">' + escapeHTML(taskDisplayName) + '</span></div>'
-                    + '<div class="latency-task-meta mono"><span title="' + escapeHTML(baseInfo.source) + '">基准 ' + baseInfo.baselineMS.toFixed(0) + 'ms</span><span class="fresh-tag' + (stale && entry.available ? ' warn' : '') + '" title="' + escapeHTML(formatDateTime(entry.timestamp)) + '">' + escapeHTML(freshLabel) + '</span></div>'
+                    + '<div class="' + metaClass + '"><span title="' + escapeHTML(baseInfo.source) + '">基准 ' + baseInfo.baselineMS.toFixed(0) + 'ms</span><span class="fresh-tag' + (stale && entry.available ? ' warn' : '') + '" title="' + escapeHTML(formatDateTime(entry.timestamp)) + '">' + escapeHTML(freshLabel) + '</span></div>'
                     + '</div>'
                     + '<div class="hour24-line">'
                     + '<div class="hour24-strip" aria-label="过去24小时按小时网络状态">' + cellsHTML + '</div>'
@@ -2189,6 +2258,18 @@
                     + '</div>'
                     + '</div>';
             }).join('');
+        }
+
+        function renderProbeLatencySection(item, key) {
+            const network = Array.isArray(item.network) ? item.network : [];
+            if (!network.length) {
+                return '<div class="section-box">'
+                    + '<div class="section-head"><span class="section-title">24h 网络状态</span></div>'
+                    + '<div class="empty-hint">暂未分配拨测任务</div>'
+                    + '</div>';
+            }
+            const jumpBtn = '<button class="chart-jump-btn" type="button" data-jump-node="' + escapeHTML(key) + '">延迟曲线 ↗</button>';
+            const rows = buildProbeLatencyTaskRows(item, key, false);
 
             return '<div class="section-box" aria-label="过去24小时按小时网络状态与实时延迟">'
                 + '<div class="section-head"><span class="section-title">24h 网络状态 <span class="mono" style="color:var(--text-muted)">(' + network.length + ')</span></span>' + jumpBtn + '</div>'
@@ -2359,13 +2440,17 @@
             }).join('') + '</div>';
         }
 
-        function miniBarHTML(label, percent) {
+        function miniBarHTML(label, percent, used, total) {
             const valid = percent >= 0;
             const width = valid ? percent.toFixed(0) : '0';
             const color = valid ? usageColor(percent) : '#475569';
-            return '<div class="mini-bar-item">'
+            const hasCap = typeof used === 'number' && typeof total === 'number' && Number.isFinite(used) && Number.isFinite(total) && total > 0;
+            const capText = hasCap ? (formatUsedBytes(used) + ' / ' + formatBytes(total)) : '';
+            const title = label + ': ' + (valid ? percent.toFixed(1) + '%' : '暂无数据') + (capText ? ' (' + capText + ')' : '');
+            return '<div class="mini-bar-item" title="' + escapeHTML(title) + '">'
                 + '<div class="mini-bar-top"><span>' + label + '</span><span class="mono">' + (valid ? percent.toFixed(0) + '%' : '—') + '</span></div>'
                 + '<div class="mini-bar-track"><div class="mini-bar-fill" style="width:' + width + '%;background:' + color + '"></div></div>'
+                + (capText ? '<div class="mini-bar-sub mono">' + escapeHTML(capText) + '</div>' : '')
                 + '</div>';
         }
 
@@ -2376,65 +2461,76 @@
                 const key = nodeKeyOf(item, index);
                 const name = displayNodeName(item, index);
                 const statusClass = item.online ? 'online' : 'offline';
+                const statusText = item.online ? '在线' : '离线';
                 const vendorHTML = formatVendorLink(item.vendor_name, item.vendor_url);
                 const locs = formatLocations(item.locations);
-                const subBits = [];
-                if (vendorHTML) subBits.push(vendorHTML);
-                if (locs.length) subBits.push(escapeHTML(locs.join(' / ')));
-                if (item.ipv4_carrier) subBits.push('<span style="color:#a7f3d0">V4: ' + escapeHTML(item.ipv4_carrier) + '</span>');
-                if (item.ipv6_carrier) subBits.push('<span style="color:#bfdbfe">V6: ' + escapeHTML(item.ipv6_carrier) + '</span>');
+                const chips = [];
+                if (vendorHTML) chips.push('<span class="meta-chip">' + vendorHTML + '</span>');
+                locs.forEach((loc) => chips.push('<span class="meta-chip">' + escapeHTML(loc) + '</span>'));
+                formatCarrierChips(item).forEach((chip) => chips.push(chip));
+                const metaRow = chips.length ? '<div class="probe-meta-tags" style="margin-top:4px">' + chips.join('') + '</div>' : '';
 
                 const cpuPct = probePercentMetric(null, null, sys.cpu_percent);
                 const ramPct = probePercentMetric(sys.memory_used_bytes, sys.memory_total_bytes, sys.memory_used_percent);
+                const swapPct = probePercentMetric(sys.swap_used_bytes, sys.swap_total_bytes, sys.swap_used_percent);
                 const diskPct = probePercentMetric(sys.disk_used_bytes, sys.disk_total_bytes, sys.disk_used_percent);
 
                 const network = Array.isArray(item.network) ? item.network : [];
-                const latPills = network.length
-                    ? '<div class="pill-wrap">' + network.map((entry) => {
-                        const stale = !item.online || entry.stale;
-                        const h = networkHealthStatus(entry.latency_avg_ms, entry.loss_percent, stale, entry.available);
-                        const latText = formatLatencyDisplay(entry.latency_avg_ms, entry.loss_percent, entry.available);
-                        const loss = networkMetricValue(entry.loss_percent, 100);
-                        const lossSuffix = entry.available && loss != null && loss > 0
-                            ? ' <span style="color:' + (loss >= 20 ? '#fca5a5' : '#fde047') + '">(' + loss.toFixed(0) + '%丢)</span>'
-                            : '';
-                        return '<span class="lat-pill' + (stale ? ' stale' : '') + '" style="--q-color:' + h.dotColor + '">'
-                            + '<span class="q-dot"></span>'
-                            + '<span>' + escapeHTML(entry.task_name || entry.task_id) + '</span>'
-                            + '<strong class="mono" style="color:' + h.valueColor + '">' + escapeHTML(latText) + '</strong>'
-                            + lossSuffix
-                            + '</span>';
-                    }).join('') + '</div>'
+                const latCell = network.length
+                    ? '<div class="table-net-list">' + buildProbeLatencyTaskRows(item, key, true) + '</div>'
                     : '<span style="color:var(--text-muted)">暂无任务</span>';
 
                 const t = item.traffic || {};
+                const renderTrafficLine = (label, rxBytes, txBytes, available = true) => {
+                    const rx = Math.max(0, Number(rxBytes) || 0);
+                    const tx = Math.max(0, Number(txBytes) || 0);
+                    if (!available) {
+                        return '<div class="table-traffic-row"><span class="table-traffic-label">' + label + '</span><span class="mono" style="color:var(--text-muted)">暂无</span></div>';
+                    }
+                    return '<div class="table-traffic-row">'
+                        + '<span class="table-traffic-label">' + label + '</span>'
+                        + '<strong class="mono" style="color:#fff">' + formatTrafficBytes(rx + tx) + '</strong>'
+                        + '<span class="table-traffic-io mono"><span class="traffic-rx">↓' + formatTrafficBytes(rx) + '</span> · <span class="traffic-tx">↑' + formatTrafficBytes(tx) + '</span></span>'
+                        + '</div>';
+                };
                 const rateSub = item.online && sys.network_rate_available
-                    ? '<div class="mono" style="font-size:10.5px;color:var(--text-secondary)">速率 <span class="traffic-rx">↓' + escapeHTML(formatRateBytes(sys.network_rx_bytes_per_sec)) + '</span> · <span class="traffic-tx">↑' + escapeHTML(formatRateBytes(sys.network_tx_bytes_per_sec)) + '</span></div>'
+                    ? '<div class="mono" style="margin-top:4px;font-size:10.5px;color:var(--text-secondary)">速率 <span class="traffic-rx">↓' + escapeHTML(formatRateBytes(sys.network_rx_bytes_per_sec)) + '</span> · <span class="traffic-tx">↑' + escapeHTML(formatRateBytes(sys.network_tx_bytes_per_sec)) + '</span></div>'
                     : '';
+                const trafficTip = t.available
+                    ? ('周期起始: ' + (t.period_start || '-') + ' UTC · 更新: ' + formatDateTime(t.updated_at))
+                    : '等待探针上报硬件出口流量';
                 const trafficCell = t.available
-                    ? '<div class="mono" style="font-weight:600;color:#fff">' + formatTrafficBytes((Number(t.month_rx_bytes) || 0) + (Number(t.month_tx_bytes) || 0)) + '</div>'
-                      + '<div class="mono" style="font-size:11px;color:var(--text-secondary)"><span class="traffic-rx">↓' + formatTrafficBytes(t.month_rx_bytes) + '</span> · <span class="traffic-tx">↑' + formatTrafficBytes(t.month_tx_bytes) + '</span></div>'
-                      + rateSub
-                    : (rateSub || '<span style="color:var(--text-muted)">—</span>');
+                    ? '<div class="table-traffic-list" title="' + escapeHTML(trafficTip) + '">'
+                        + renderTrafficLine('今日', t.day_rx_bytes, t.day_tx_bytes, t.day_available === true)
+                        + renderTrafficLine('本月', t.month_rx_bytes, t.month_tx_bytes, true)
+                        + renderTrafficLine('累计', t.total_rx_bytes, t.total_tx_bytes, true)
+                        + '</div>'
+                    : '<span style="color:var(--text-muted)">—</span>';
                 const telemetrySub = item.online
-                    ? '<div class="mono" style="margin-top:4px;font-size:10.5px;color:var(--text-muted)">TCP ' + escapeHTML(formatOptionalCount(sys.tcp_connections)) + ' · UDP ' + escapeHTML(formatOptionalCount(sys.udp_connections)) + ' · 进程 ' + escapeHTML(formatOptionalCount(sys.process_count)) + '</div>'
+                    ? '<div class="mono" style="margin-top:5px;font-size:10.5px;color:var(--text-muted)">TCP ' + escapeHTML(formatOptionalCount(sys.tcp_connections)) + ' · UDP ' + escapeHTML(formatOptionalCount(sys.udp_connections)) + ' · 进程 ' + escapeHTML(formatOptionalCount(sys.process_count)) + '</div>' + rateSub
                     : '';
+                const bootTime = formatDateTime(item.machine_boot_time);
+                const lastSeenFull = formatDateTime(item.last_seen);
 
                 return '<tr class="' + statusClass + '">'
-                    + '<td>'
-                    + '<div class="probe-title-row"><span class="status-dot ' + statusClass + '"></span><strong style="color:#fff">' + escapeHTML(name) + '</strong>' + (nodeNo > 0 ? '<span class="node-no-tag mono">#' + nodeNo + '</span>' : '') + '</div>'
-                    + (subBits.length ? '<div style="margin-top:3px;font-size:11.5px;color:var(--text-secondary)">' + subBits.join(' · ') + '</div>' : '')
+                    + '<td style="min-width:170px;max-width:240px">'
+                    + '<div class="probe-title-row"><span class="status-dot ' + statusClass + '"></span><strong style="color:#fff">' + escapeHTML(name) + '</strong>' + (nodeNo > 0 ? '<span class="node-no-tag mono">#' + nodeNo + '</span>' : '') + '<span class="status-pill ' + statusClass + '" style="margin-left:auto;padding:1px 6px;font-size:10px">' + statusText + '</span></div>'
+                    + metaRow
                     + '</td>'
-                    + '<td><div class="mini-bars">' + miniBarHTML('CPU', cpuPct) + miniBarHTML('RAM', ramPct) + miniBarHTML('DISK', diskPct) + '</div>' + telemetrySub + '</td>'
-                    + '<td>' + latPills + '</td>'
+                    + '<td><div class="mini-bars">' + miniBarHTML('CPU', cpuPct) + miniBarHTML('RAM', ramPct, sys.memory_used_bytes, sys.memory_total_bytes) + miniBarHTML('SWAP', swapPct, sys.swap_used_bytes, sys.swap_total_bytes) + miniBarHTML('DISK', diskPct, sys.disk_used_bytes, sys.disk_total_bytes) + '</div>' + telemetrySub + '</td>'
+                    + '<td>' + latCell + '</td>'
                     + '<td>' + trafficCell + '</td>'
-                    + '<td class="mono" title="最后心跳: ' + escapeHTML(formatDateTime(item.last_seen)) + '"><div>' + escapeHTML(formatMachineUptime(item.machine_uptime_seconds)) + '</div><div style="font-size:11px;color:var(--text-muted)">' + escapeHTML(formatRelativeTime(item.last_seen)) + '</div></td>'
+                    + '<td class="mono" style="white-space:nowrap">'
+                    + '<div title="开机时间: ' + escapeHTML(bootTime) + '">' + escapeHTML(formatMachineUptime(item.machine_uptime_seconds)) + '</div>'
+                    + '<div style="font-size:10.5px;color:var(--text-muted)" title="最后上报: ' + escapeHTML(lastSeenFull) + '">心跳 ' + escapeHTML(formatRelativeTime(item.last_seen)) + '</div>'
+                    + (bootTime && bootTime !== '—' ? '<div style="font-size:10px;color:var(--text-muted);margin-top:2px">开机 ' + escapeHTML(bootTime) + '</div>' : '')
+                    + '</td>'
                     + '<td>' + (network.length ? '<button class="chart-jump-btn" type="button" data-jump-node="' + escapeHTML(key) + '">曲线 ↗</button>' : '<span style="color:var(--text-muted)">—</span>') + '</td>'
                     + '</tr>';
             }).join('');
 
             els.probeContainer.innerHTML = '<div class="probe-table-wrap"><table class="probe-table">'
-                + '<thead><tr><th>节点</th><th style="min-width:230px">系统资源</th><th style="min-width:240px">探针延迟</th><th>本月流量</th><th>运行 / 心跳</th><th>延迟图</th></tr></thead>'
+                + '<thead><tr><th>节点</th><th style="min-width:210px">系统资源</th><th style="min-width:300px">24h 网络状态 <span class="mono" style="font-weight:400;color:var(--text-muted)">(00:00→23:00)</span></th><th style="min-width:190px">流量统计</th><th>运行 / 心跳</th><th>延迟图</th></tr></thead>'
                 + '<tbody>' + rows + '</tbody></table></div>';
         }
 
@@ -2855,13 +2951,44 @@
             return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
         }
 
+        function computeSeriesMaxGapMS(points, scale, intervalSec) {
+            const baseGap = scale === 'day'
+                ? 3 * 86400 * 1000
+                : (scale === 'hour' ? 4 * 3600 * 1000 : 12 * 60 * 1000);
+            const maxCap = scale === 'day'
+                ? 14 * 86400 * 1000
+                : (scale === 'hour' ? 48 * 3600 * 1000 : 6 * 3600 * 1000);
+            let adaptive = baseGap;
+            const cfgSec = Number(intervalSec) || 0;
+            if (cfgSec > 0) {
+                adaptive = Math.max(adaptive, cfgSec * 1000 * 2.5);
+            }
+            const diffs = [];
+            let prevTs = null;
+            for (let i = 0; i < points.length; i += 1) {
+                const p = points[i];
+                if (p.latency == null) {
+                    prevTs = null;
+                    continue;
+                }
+                if (prevTs != null && p.ts > prevTs) {
+                    diffs.push(p.ts - prevTs);
+                }
+                prevTs = p.ts;
+            }
+            if (diffs.length >= 2) {
+                diffs.sort((a, b) => a - b);
+                const p90 = diffs[Math.min(diffs.length - 1, Math.floor(diffs.length * 0.9))];
+                adaptive = Math.max(adaptive, p90 * 2.2);
+            }
+            return Math.min(maxCap, adaptive);
+        }
+
         function drawLatencySeries(ctx, entry, xOf, yOf, ratio) {
             // Split contiguous non-null segments
             const segments = [];
             let current = [];
-            const maxGapMS = state.networkScale === 'day'
-                ? 3 * 86400 * 1000
-                : (state.networkScale === 'hour' ? 4 * 3600 * 1000 : 12 * 60 * 1000);
+            const maxGapMS = computeSeriesMaxGapMS(entry.points, state.networkScale, entry.interval_sec);
 
             entry.points.forEach((p) => {
                 if (p.latency == null) {
