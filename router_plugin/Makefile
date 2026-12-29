@@ -14,6 +14,7 @@ OBJ_DIR = $(BUILD)/obj
 CORE_OBJS = $(patsubst %.c,$(OBJ_DIR)/%.o,$(CORE))
 RUNTIME_OBJS = $(patsubst %.c,$(OBJ_DIR)/%.o,$(RUNTIME))
 HEADERS = $(wildcard include/*.h) src/platform_address.h
+SECTION_FLAGS = -ffunction-sections -fdata-sections
 .PHONY: all test clean FORCE
 FORCE:
 $(BUILD)/build-version.h: FORCE | $(BUILD)
@@ -22,13 +23,13 @@ $(BUILD)/build-version.h: FORCE | $(BUILD)
 $(OBJ_DIR)/src:
 	mkdir -p $@
 $(OBJ_DIR)/src/%.o: src/%.c $(HEADERS) $(BUILD)/build-version.h | $(OBJ_DIR)/src
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(SECTION_FLAGS) -c $< -o $@
 $(BUILD)/cloudhelper-router-plugin $(BUILD)/httpd-bridge.so $(BUILD)/httpd-fixture $(BUILD)/test-core $(BUILD)/test-logs $(BUILD)/test-dataplane $(BUILD)/test-platform $(BUILD)/test-dns $(BUILD)/test-control $(BUILD)/test-certificate $(BUILD)/test-carrier $(BUILD)/test-measure $(BUILD)/test-gateway $(BUILD)/test-cache $(BUILD)/test-mapping $(BUILD)/dns-query-fixture $(BUILD)/test-dns-system $(BUILD)/test-httpd-profile: $(BUILD)/build-version.h
 all: $(BUILD)/cloudhelper-router-plugin $(BUILD)/httpd-bridge.so
 $(BUILD)/test-transport: $(CORE_OBJS) $(OBJ_DIR)/src/platform.o tests/test_transport.c $(HEADERS) $(BUILD)/build-version.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_OBJS) $(OBJ_DIR)/src/platform.o tests/test_transport.c $(LDFLAGS) -Wl,--wrap=vr_controller_link_refresh_done $(LDLIBS) -o $@
 $(BUILD)/test-platform-command: tests/test_platform_command.c src/platform.c $(OBJ_DIR)/src/common.o $(HEADERS) $(BUILD)/build-version.h | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/test_platform_command.c $(OBJ_DIR)/src/common.o $(LDFLAGS) -Wl,--wrap=read -Wl,--wrap=waitpid -Wl,--wrap=fork -Wl,--wrap=posix_spawnp $(LDLIBS) -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(SECTION_FLAGS) tests/test_platform_command.c $(OBJ_DIR)/src/common.o $(LDFLAGS) -Wl,--wrap=read -Wl,--wrap=waitpid -Wl,--wrap=fork -Wl,--wrap=posix_spawnp $(LDLIBS) -o $@
 $(BUILD)/test-addresses: tests/test_addresses.c src/platform.c $(HEADERS) $(BUILD)/build-version.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) tests/test_addresses.c $(LDFLAGS) -Wl,--wrap=posix_spawnp $(LDLIBS) -o $@
 $(BUILD)/test-telemetry: $(CORE_OBJS) $(OBJ_DIR)/src/carrier.o tests/test_telemetry.c $(HEADERS) $(BUILD)/build-version.h | $(BUILD)
@@ -117,7 +118,7 @@ $(BUILD)/test-path-selection: $(CORE_OBJS) $(OBJ_DIR)/src/carrier.o $(OBJ_DIR)/s
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_OBJS) $(OBJ_DIR)/src/carrier.o $(OBJ_DIR)/src/measure.o $(OBJ_DIR)/src/external_speed.o tests/test_path_selection.c $(LDFLAGS) -Wl,--wrap=json_object_new_object -Wl,--wrap=vr_frame_encode $(LDLIBS) -o $@
 
 $(BUILD)/test-external-speed: $(CORE_OBJS) src/external_speed.c tests/test_external_speed.c $(HEADERS) $(BUILD)/build-version.h | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_OBJS) tests/test_external_speed.c $(LDFLAGS) $(LDLIBS) -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(SECTION_FLAGS) $(CORE_OBJS) tests/test_external_speed.c $(LDFLAGS) $(LDLIBS) -o $@
 
 $(BUILD)/test-observe: $(CORE_OBJS) tests/test_observe.c $(HEADERS) $(BUILD)/build-version.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_OBJS) tests/test_observe.c $(LDFLAGS) $(LDLIBS) -o $@
