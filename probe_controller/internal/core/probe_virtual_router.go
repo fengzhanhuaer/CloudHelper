@@ -324,8 +324,26 @@ func enrichProbeVirtualRouterProbeIPDisplayNames(config probeVirtualRouterConfig
 	return config
 }
 
+func probeVirtualRouterNeedsStoredAuthFields(cfg probeVirtualRouterConfig) bool {
+	if strings.TrimSpace(cfg.FakeIPCIDR) == "" || strings.TrimSpace(cfg.UpdatedAt) == "" {
+		return true
+	}
+	for _, rule := range cfg.TopologyRules {
+		if strings.TrimSpace(rule.Secret) == "" || strings.TrimSpace(rule.UserID) == "" || strings.TrimSpace(rule.UserPublicKey) == "" {
+			return true
+		}
+	}
+	return false
+}
+
 func ensureProbeVirtualRouterStoredAuthFields() {
 	if ProbeRouteConfigStore == nil {
+		return
+	}
+	ProbeRouteConfigStore.mu.RLock()
+	needsUpdate := probeVirtualRouterNeedsStoredAuthFields(ProbeRouteConfigStore.data.VirtualRouter)
+	ProbeRouteConfigStore.mu.RUnlock()
+	if !needsUpdate {
 		return
 	}
 	changed := false

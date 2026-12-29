@@ -106,6 +106,52 @@
     .name-input { min-width:220px; width:100%; box-sizing:border-box; }
     .rule-editor { min-width:360px; }
     .route-rule-actions { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+    .rr-subtabs { display:flex; gap:6px; margin-bottom:12px; border-bottom:1px solid #30363d; }
+    .rr-subtab { padding:9px 14px; border:0; border-bottom:2px solid transparent; background:transparent; color:#8b949e; cursor:pointer; font-size:13px; }
+    .rr-subtab.active { color:#58a6ff; border-bottom-color:#58a6ff; font-weight:600; }
+    .rr-subpane[hidden] { display:none; }
+    .rr-clash-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(360px, 1fr)); gap:12px; margin-top:10px; }
+    .rr-clash-card { border:1px solid #30363d; border-radius:10px; background:#0d1117; padding:12px; display:flex; flex-direction:column; gap:10px; }
+    .rr-clash-head { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; }
+    .rr-clash-title { font-size:14px; font-weight:600; color:#e6edf3; word-break:break-word; }
+    .rr-clash-badges { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:4px; }
+    .rr-pill { display:inline-flex; align-items:center; gap:4px; font-size:11px; padding:2px 7px; border-radius:999px; border:1px solid #30363d; color:#8b949e; background:#161b22; }
+    .rr-pill.ok { color:#7ee787; border-color:#238636; background:rgba(35,134,54,0.14); }
+    .rr-pill.warn { color:#f2cc60; border-color:#9e6a03; background:rgba(158,106,3,0.14); }
+    .rr-pill.err { color:#ff7b72; border-color:#da3633; background:rgba(218,54,51,0.14); }
+    .rr-pill.info { color:#79c0ff; border-color:#1f6feb; background:rgba(31,111,235,0.14); }
+    .rr-exit-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(126px, 1fr)); gap:6px; }
+    .rr-exit-chip { display:flex; align-items:center; gap:6px; padding:7px 9px; border-radius:8px; border:1px solid #30363d; background:#161b22; color:#c9d1d9; cursor:pointer; font-size:12px; text-align:left; min-width:0; transition:border-color 0.12s, background 0.12s; }
+    .rr-exit-chip:hover { border-color:#58a6ff; background:#1c2330; }
+    .rr-exit-chip.active { border-color:#2ea043; background:rgba(46,160,67,0.18); color:#7ee787; font-weight:600; }
+    .rr-exit-chip.active-direct { border-color:#58a6ff; background:rgba(88,166,255,0.16); color:#79c0ff; font-weight:600; }
+    .rr-exit-chip.active-reject { border-color:#da3633; background:rgba(218,54,51,0.16); color:#ff7b72; font-weight:600; }
+    .rr-exit-chip .rr-chip-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .rr-dot { width:7px; height:7px; border-radius:50%; flex-shrink:0; background:#6e7681; }
+    .rr-dot.online { background:#3fb950; }
+    .rr-dot.direct { background:#58a6ff; }
+    .rr-dot.reject { background:#f85149; }
+    .rr-backup-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding-top:8px; border-top:1px solid #21262d; }
+    .rr-backup-row select { flex:1; max-width:240px; min-width:0; }
+    .rr-lookup-box { border:1px solid #30363d; border-radius:10px; background:#0d1117; padding:12px; margin-bottom:12px; }
+    .rr-lookup-bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+    .rr-lookup-bar input { flex:1; min-width:260px; }
+    .rr-lookup-results { margin-top:10px; display:flex; flex-direction:column; gap:6px; max-height:220px; overflow:auto; }
+    .rr-lookup-item { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 10px; border-radius:7px; border:1px solid #30363d; background:#161b22; cursor:pointer; font-size:12px; }
+    .rr-lookup-item:hover { border-color:#58a6ff; }
+    .rr-editor-layout { display:grid; grid-template-columns:280px minmax(0, 1fr); gap:12px; align-items:start; }
+    .rr-rule-list { border:1px solid #30363d; border-radius:10px; background:#0d1117; max-height:640px; overflow:auto; }
+    .rr-rule-list-item { padding:10px 12px; border-bottom:1px solid #21262d; cursor:pointer; display:flex; flex-direction:column; gap:4px; }
+    .rr-rule-list-item:last-child { border-bottom:0; }
+    .rr-rule-list-item:hover { background:#161b22; }
+    .rr-rule-list-item.active { background:rgba(88,166,255,0.12); border-left:3px solid #58a6ff; padding-left:9px; }
+    .rr-rule-list-item.hit { background:rgba(46,160,67,0.08); }
+    .rr-rule-list-item.active.hit { background:rgba(88,166,255,0.16); }
+    .rr-editor-detail { border:1px solid #30363d; border-radius:10px; background:#0d1117; padding:14px; display:flex; flex-direction:column; gap:10px; }
+    .rr-editor-meta { display:grid; grid-template-columns:minmax(200px, 1fr) minmax(180px, 1fr); gap:10px; }
+    .rr-editor-detail textarea { width:100%; min-height:320px; box-sizing:border-box; font-size:12.5px; line-height:1.5; resize:vertical; }
+    .rr-matched-preview { border:1px solid #238636; background:rgba(35,134,54,0.08); border-radius:8px; padding:8px 10px; font-size:12px; max-height:140px; overflow:auto; }
+    @media (max-width: 900px) { .rr-editor-layout { grid-template-columns:1fr; } .rr-editor-meta { grid-template-columns:1fr; } .rr-clash-grid { grid-template-columns:1fr; } }
     .special-exit-layout { display:grid; grid-template-columns:minmax(0, 1fr); gap:12px; }
     .special-exit-layout[hidden] { display:none; }
     .special-exit-subtabs { display:flex; gap:6px; margin-bottom:12px; border-bottom:1px solid #30363d; }
@@ -251,20 +297,34 @@
         <div class="row">
           <button id="btn-route-rules-refresh" class="btn" type="button">刷新路由规则</button>
           <button id="btn-route-rule-add" class="btn" type="button">创建路由规则</button>
-          <button id="btn-route-rules-save" class="btn primary" type="button">保存路由规则</button>
+          <button id="btn-route-rules-save" class="btn primary" type="button">保存全部规则</button>
           <span id="route-rules-summary" class="small muted">未加载</span>
         </div>
-        <table>
-          <thead>
-            <tr>
-              <th style="width:260px;">路由规则</th>
-              <th style="width:220px;">处理方式</th>
-              <th>条目</th>
-              <th style="width:150px;">操作</th>
-            </tr>
-          </thead>
-          <tbody id="route-rules-body"></tbody>
-        </table>
+        <div class="rr-subtabs" role="tablist" aria-label="路由规则视图">
+          <button class="rr-subtab active" data-route-rules-tab="exits" type="button" role="tab" aria-selected="true">出口选择</button>
+          <button class="rr-subtab" data-route-rules-tab="editor" type="button" role="tab" aria-selected="false">规则编辑</button>
+        </div>
+        <div id="route-rules-exits-pane" class="rr-subpane">
+          <div class="row">
+            <input id="rr-exits-filter" type="search" placeholder="筛选规则组名称或出口..." style="min-width:240px;" />
+            <span class="small muted">点击节点立即切换该规则组出口（自动保存并同步探针）</span>
+          </div>
+          <div id="route-rules-clash-grid" class="rr-clash-grid"></div>
+        </div>
+        <div id="route-rules-editor-pane" class="rr-subpane" hidden>
+          <div class="rr-lookup-box">
+            <div class="rr-lookup-bar">
+              <input id="rr-lookup-input" class="mono" type="search" placeholder="模糊查找域名、IP、CIDR、ASN 是否已被包含（例如 api.telegram.org、91.108.5.12、google）" />
+              <button id="btn-rr-lookup-clear" class="btn" type="button">清空</button>
+            </div>
+            <div id="rr-lookup-summary" class="small muted" style="margin-top:6px;">输入任意域名或 IP，实时检测是否已命中现有规则组（支持 CIDR 网段包含、后缀/前缀/关键词/通配符及模糊查找）。</div>
+            <div id="rr-lookup-results" class="rr-lookup-results" hidden></div>
+          </div>
+          <div class="rr-editor-layout">
+            <div id="rr-rule-list" class="rr-rule-list"></div>
+            <div id="rr-editor-detail" class="rr-editor-detail"></div>
+          </div>
+        </div>
       </section>
 
       <section id="section-linux-router" class="section">
@@ -506,6 +566,11 @@
 	  virtualRouterBuffers: [],
 	  virtualRouterBuffersNodeFilterID: '',
       routeRules: [],
+      routeRulesSubTab: 'exits',
+      routeRulesExitsFilter: '',
+      routeRulesLookupQuery: '',
+      selectedRouteRuleIndex: 0,
+      bootstrapping: false,
       linuxRouters: [],
       selectedLinuxRouterNodeID: '',
       specialExits: [],
@@ -622,7 +687,7 @@
     async function loadCloudflareDDNSRecords() {
       const payload = await requestJSON('/mng/api/cloudflare/ddns/records');
       state.cloudflareDDNSRecords = Array.isArray(payload.records) ? payload.records : [];
-      if (state.activeTab === 'topology' && state.virtualRouterTopologyView === 'matrix') {
+      if (!state.bootstrapping && state.activeTab === 'topology' && state.virtualRouterTopologyView === 'matrix') {
         renderVirtualRouterTopologyMatrix(state.virtualRouter.topology_rules || []);
       }
     }
@@ -707,7 +772,7 @@
           !document.getElementById('vr-topology-probes').disabled) {
         state.virtualRouterHiddenTopologyNodes = new Set(payload.topology_matrix_hidden_node_ids || []);
       }
-      if (state.activeTab === 'topology') renderVirtualRouter();
+      if (!state.bootstrapping && state.activeTab === 'topology') renderVirtualRouter();
       if (state.activeTab === 'fake-ip') renderFakeIPLibrary();
       if (!silent) setStatus('拓扑规则已刷新', 'ok');
     }
@@ -2118,47 +2183,456 @@
       return options.join('');
     }
 
+    function parseIPv4Uint32(text) {
+      const clean = String(text || '').trim();
+      const parts = clean.split('.');
+      if (parts.length !== 4) return null;
+      let val = 0;
+      for (let i = 0; i < 4; i += 1) {
+        if (!/^\d{1,3}$/.test(parts[i])) return null;
+        const octet = Number(parts[i]);
+        if (!Number.isInteger(octet) || octet < 0 || octet > 255) return null;
+        val = ((val << 8) | octet) >>> 0;
+      }
+      return val;
+    }
+
+    function parseIPv4CIDR(text) {
+      const clean = String(text || '').trim();
+      const slash = clean.indexOf('/');
+      if (slash <= 0) return null;
+      const ip = parseIPv4Uint32(clean.slice(0, slash));
+      const prefixStr = clean.slice(slash + 1);
+      if (ip === null || !/^\d{1,2}$/.test(prefixStr)) return null;
+      const prefix = Number(prefixStr);
+      if (!Number.isInteger(prefix) || prefix < 0 || prefix > 32) return null;
+      const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
+      return { net: (ip & mask) >>> 0, mask, prefix };
+    }
+
+    function matchRouteRuleEntry(rawQuery, rawEntry) {
+      const query = String(rawQuery || '').trim().toLowerCase().replace(/\.+$/, '');
+      const entry = String(rawEntry || '').trim();
+      if (!query || !entry) return null;
+      const entryLower = entry.toLowerCase();
+      const colonIdx = entryLower.indexOf(':');
+      const kind = colonIdx > 0 ? entryLower.slice(0, colonIdx).trim() : '';
+      const value = (colonIdx > 0 ? entryLower.slice(colonIdx + 1) : entryLower).trim().replace(/\.+$/, '');
+
+      const queryIP = parseIPv4Uint32(query);
+      const queryCIDR = parseIPv4CIDR(query);
+      const isIPQuery = queryIP !== null || queryCIDR !== null;
+
+      if (kind === 'cidr' || kind === 'ip_cidr' || kind === 'ip-cidr') {
+        const entryCIDR = parseIPv4CIDR(value);
+        if (entryCIDR) {
+          if (queryIP !== null && (((queryIP & entryCIDR.mask) >>> 0) === entryCIDR.net)) {
+            return { entry, reason: 'CIDR 包含', exact: true };
+          }
+          if (queryCIDR && queryCIDR.prefix >= entryCIDR.prefix && (((queryCIDR.net & entryCIDR.mask) >>> 0) === entryCIDR.net)) {
+            return { entry, reason: 'CIDR 包含', exact: true };
+          }
+        }
+      } else if (kind === 'ip') {
+        if (queryIP !== null && parseIPv4Uint32(value) === queryIP) {
+          return { entry, reason: 'IP 精确', exact: true };
+        }
+      } else if (kind === 'asn') {
+        const qASN = query.startsWith('asn:') ? query.slice(4).trim() : (query.startsWith('as') ? query.slice(2).trim() : query);
+        if (qASN && value === qASN) {
+          return { entry, reason: 'ASN 匹配', exact: true };
+        }
+      } else if (!isIPQuery) {
+        if (kind === 'domain_suffix' || kind === 'domain-suffix') {
+          if (query === value || query.endsWith('.' + value)) {
+            return { entry, reason: '后缀包含', exact: true };
+          }
+        } else if (kind === 'domain_prefix' || kind === 'domain-prefix') {
+          if (query.startsWith(value)) {
+            return { entry, reason: '前缀包含', exact: true };
+          }
+        } else if (kind === 'domain_keyword' || kind === 'domain-keyword') {
+          if (value && query.includes(value)) {
+            return { entry, reason: '关键词包含', exact: true };
+          }
+        } else if (kind === 'domain' || kind === 'full') {
+          if (query === value) {
+            return { entry, reason: '域名精确', exact: true };
+          }
+        } else if (!kind) {
+          if (value.includes('*')) {
+            const escaped = value.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+            if (new RegExp('^' + escaped + '$', 'i').test(query)) {
+              return { entry, reason: '通配符匹配', exact: true };
+            }
+          } else if (query === value || query.endsWith('.' + value)) {
+            return { entry, reason: query === value ? '域名精确' : '后缀包含', exact: true };
+          }
+        }
+      }
+
+      if (entryLower.includes(query) || (value && query.includes(value) && value.length >= 3)) {
+        return { entry, reason: '模糊匹配', exact: false };
+      }
+      return null;
+    }
+
+    function computeRouteRulesLookup(query) {
+      const clean = String(query || '').trim();
+      const byRule = new Map();
+      const flat = [];
+      if (!clean) return { query: '', byRule, flat, exactCount: 0 };
+      const rules = Array.isArray(state.routeRules) ? state.routeRules : [];
+      let exactCount = 0;
+      rules.forEach((rule, idx) => {
+        const entries = Array.isArray(rule && rule.entries) ? rule.entries : [];
+        const matches = [];
+        for (let i = 0; i < entries.length; i += 1) {
+          const hit = matchRouteRuleEntry(clean, entries[i]);
+          if (hit) {
+            matches.push(hit);
+            if (hit.exact) exactCount += 1;
+            flat.push({ ruleIndex: idx, rule, ...hit });
+          }
+        }
+        if (matches.length) {
+          matches.sort((a, b) => Number(b.exact) - Number(a.exact));
+          byRule.set(idx, matches);
+        }
+      });
+      flat.sort((a, b) => Number(b.exact) - Number(a.exact) || a.ruleIndex - b.ruleIndex);
+      return { query: clean, byRule, flat, exactCount };
+    }
+
+    function routeRuleExitSummary(rule) {
+      const action = routeRuleAction(rule);
+      if (action === 'direct') return { text: '直连', cls: 'info' };
+      if (action === 'reject') return { text: '拒绝', cls: 'err' };
+      const mainID = normalizeNodeID(rule && rule.exit_node_id);
+      const backupID = normalizeNodeID(rule && rule.backup_exit_node_id);
+      const mainText = mainID ? nodeLabel(mainID) : '未选主出口';
+      const backupText = backupID ? ` / 备: ${nodeLabel(backupID)}` : '';
+      return { text: `${mainText}${backupText}`, cls: mainID ? 'ok' : 'warn' };
+    }
+
+    function routeRuleAvailableExitNodes() {
+      const known = new Map();
+      (Array.isArray(state.nodes) ? state.nodes : []).forEach((item) => {
+        const id = normalizeNodeID(item && item.node_no);
+        if (id) known.set(id, item);
+      });
+      const ids = [];
+      const seen = new Set();
+      const pushID = (raw) => {
+        const id = normalizeNodeID(raw);
+        if (!id || seen.has(id)) return;
+        seen.add(id);
+        ids.push(id);
+      };
+      (Array.isArray(state.virtualRouterNodeIDs) ? state.virtualRouterNodeIDs : []).forEach(pushID);
+      (Array.isArray(state.nodes) ? state.nodes : []).forEach((item) => pushID(item && item.node_no));
+      return ids.map((id) => ({
+        id,
+        label: nodeLabel(id),
+        online: Boolean(known.get(id) && known.get(id).online),
+      }));
+    }
+
+    function switchRouteRulesSubTab(tab) {
+      state.routeRulesSubTab = tab === 'editor' ? 'editor' : 'exits';
+      document.querySelectorAll('[data-route-rules-tab]').forEach((btn) => {
+        const active = btn.dataset.routeRulesTab === state.routeRulesSubTab;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      const exitsPane = document.getElementById('route-rules-exits-pane');
+      const editorPane = document.getElementById('route-rules-editor-pane');
+      if (exitsPane) exitsPane.hidden = state.routeRulesSubTab !== 'exits';
+      if (editorPane) editorPane.hidden = state.routeRulesSubTab !== 'editor';
+      renderRouteRules();
+    }
+
+    function renderRouteRulesClashGrid() {
+      const container = document.getElementById('route-rules-clash-grid');
+      if (!container) return;
+      const rules = Array.isArray(state.routeRules) ? state.routeRules : [];
+      const keyword = String(state.routeRulesExitsFilter || '').trim().toLowerCase();
+      const exitNodes = routeRuleAvailableExitNodes();
+      const filtered = rules
+        .map((rule, idx) => ({ rule, idx }))
+        .filter(({ rule }) => {
+          if (!keyword) return true;
+          const exitInfo = routeRuleExitSummary(rule);
+          return [rule.name, rule.id, exitInfo.text, rule.note].join(' ').toLowerCase().includes(keyword);
+        });
+      if (!rules.length) {
+        container.innerHTML = '<div class="box muted small">暂无路由规则组，请点击上方「创建路由规则」。</div>';
+        return;
+      }
+      if (!filtered.length) {
+        container.innerHTML = '<div class="box muted small">没有匹配的规则组。</div>';
+        return;
+      }
+      container.innerHTML = filtered.map(({ rule, idx }) => {
+        const action = routeRuleAction(rule);
+        const exitID = normalizeNodeID(rule.exit_node_id);
+        const backupID = normalizeNodeID(rule.backup_exit_node_id);
+        const entryCount = Array.isArray(rule.entries) ? rule.entries.length : 0;
+        const exitSummary = routeRuleExitSummary(rule);
+        const chips = [
+          `<button class="rr-exit-chip${action === 'direct' ? ' active-direct' : ''}" data-rr-quick-action="${idx}" data-action="direct" type="button" title="直连"><span class="rr-dot direct"></span><span class="rr-chip-label">直连</span></button>`,
+          `<button class="rr-exit-chip${action === 'reject' ? ' active-reject' : ''}" data-rr-quick-action="${idx}" data-action="reject" type="button" title="拒绝"><span class="rr-dot reject"></span><span class="rr-chip-label">拒绝</span></button>`,
+          ...exitNodes.map((node) => {
+            const active = action === 'probe_exit' && exitID === node.id;
+            return `<button class="rr-exit-chip${active ? ' active' : ''}" data-rr-quick-exit="${idx}" data-exit-id="${escapeHTML(node.id)}" type="button" title="${escapeHTML(node.label)}"><span class="rr-dot${node.online ? ' online' : ''}"></span><span class="rr-chip-label">${escapeHTML(node.label)}</span></button>`;
+          }),
+        ];
+        if (action === 'probe_exit' && exitID && !exitNodes.some((n) => n.id === exitID)) {
+          chips.push(`<button class="rr-exit-chip active" data-rr-quick-exit="${idx}" data-exit-id="${escapeHTML(exitID)}" type="button"><span class="rr-dot"></span><span class="rr-chip-label">${escapeHTML(nodeLabel(exitID))} (当前)</span></button>`);
+        }
+        const backupRow = action === 'probe_exit'
+          ? `<div class="rr-backup-row">
+              <span class="small muted">备用出口</span>
+              <select data-rr-quick-backup="${idx}"><option value="">不启用</option>${routeRuleExitNodeOptions(backupID)}</select>
+            </div>`
+          : '';
+        return `<div class="rr-clash-card">
+          <div class="rr-clash-head">
+            <div style="min-width:0;">
+              <div class="rr-clash-title">${escapeHTML(rule.name || rule.id || `规则组 ${idx + 1}`)}</div>
+              <div class="rr-clash-badges">
+                <span class="rr-pill ${exitSummary.cls}">${escapeHTML(exitSummary.text)}</span>
+                <span class="rr-pill mono">${entryCount} 条</span>
+                ${rule.id ? `<span class="rr-pill mono">${escapeHTML(rule.id)}</span>` : ''}
+              </div>
+            </div>
+            <button class="btn" data-rr-open-editor="${idx}" type="button" style="flex-shrink:0;">编辑规则</button>
+          </div>
+          <div class="rr-exit-grid">${chips.join('')}</div>
+          ${backupRow}
+        </div>`;
+      }).join('');
+      bindRouteRulesClashEvents();
+    }
+
+    function bindRouteRulesClashEvents() {
+      document.querySelectorAll('[data-rr-quick-action]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idx = Number.parseInt(btn.getAttribute('data-rr-quick-action') || '-1', 10);
+          const action = String(btn.getAttribute('data-action') || 'direct');
+          if (idx < 0 || idx >= state.routeRules.length) return;
+          state.routeRules[idx].action = action;
+          state.routeRules[idx].exit_node_id = '';
+          state.routeRules[idx].backup_exit_node_id = '';
+          renderRouteRulesClashGrid();
+          saveRouteRule(idx).catch((err) => setStatus(`切换出口失败：${err.message || err}`, 'err'));
+        });
+      });
+      document.querySelectorAll('[data-rr-quick-exit]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idx = Number.parseInt(btn.getAttribute('data-rr-quick-exit') || '-1', 10);
+          const exitID = normalizeNodeID(btn.getAttribute('data-exit-id'));
+          if (idx < 0 || idx >= state.routeRules.length || !exitID) return;
+          state.routeRules[idx].action = 'probe_exit';
+          state.routeRules[idx].exit_node_id = exitID;
+          if (normalizeNodeID(state.routeRules[idx].backup_exit_node_id) === exitID) {
+            state.routeRules[idx].backup_exit_node_id = '';
+          }
+          renderRouteRulesClashGrid();
+          saveRouteRule(idx).catch((err) => setStatus(`切换出口失败：${err.message || err}`, 'err'));
+        });
+      });
+      document.querySelectorAll('[data-rr-quick-backup]').forEach((sel) => {
+        sel.addEventListener('change', () => {
+          const idx = Number.parseInt(sel.getAttribute('data-rr-quick-backup') || '-1', 10);
+          if (idx < 0 || idx >= state.routeRules.length) return;
+          const backupID = normalizeNodeID(sel.value);
+          state.routeRules[idx].backup_exit_node_id = backupID === normalizeNodeID(state.routeRules[idx].exit_node_id) ? '' : backupID;
+          renderRouteRulesClashGrid();
+          saveRouteRule(idx).catch((err) => setStatus(`更新备用出口失败：${err.message || err}`, 'err'));
+        });
+      });
+      document.querySelectorAll('[data-rr-open-editor]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idx = Number.parseInt(btn.getAttribute('data-rr-open-editor') || '0', 10);
+          state.selectedRouteRuleIndex = idx;
+          switchRouteRulesSubTab('editor');
+        });
+      });
+    }
+
+    function renderRouteRulesEditor() {
+      const listEl = document.getElementById('rr-rule-list');
+      const detailEl = document.getElementById('rr-editor-detail');
+      const summaryEl = document.getElementById('rr-lookup-summary');
+      const resultsEl = document.getElementById('rr-lookup-results');
+      if (!listEl || !detailEl) return;
+
+      const rules = Array.isArray(state.routeRules) ? state.routeRules : [];
+      const lookup = computeRouteRulesLookup(state.routeRulesLookupQuery);
+      if (summaryEl && resultsEl) {
+        if (!lookup.query) {
+          summaryEl.textContent = '输入任意域名或 IP，实时检测是否已命中现有规则组（支持 CIDR 网段包含、后缀/前缀/关键词/通配符及模糊查找）。';
+          resultsEl.hidden = true;
+          resultsEl.innerHTML = '';
+        } else if (!lookup.flat.length) {
+          summaryEl.innerHTML = `<span class="rr-pill warn">未被任何规则组包含</span> 未找到匹配 <span class="mono">${escapeHTML(lookup.query)}</span> 的条目。`;
+          resultsEl.hidden = true;
+          resultsEl.innerHTML = '';
+        } else {
+          const statusBadge = lookup.exactCount > 0
+            ? `<span class="rr-pill ok">已被包含 (${lookup.exactCount} 条规则命中)</span>`
+            : `<span class="rr-pill info">模糊匹配 (${lookup.flat.length} 条)</span>`;
+          summaryEl.innerHTML = `${statusBadge} 共涉及 ${lookup.byRule.size} 个规则组，点击条目可直接定位编辑：`;
+          resultsEl.hidden = false;
+          resultsEl.innerHTML = lookup.flat.slice(0, 80).map((hit) => {
+            const exitInfo = routeRuleExitSummary(hit.rule);
+            return `<div class="rr-lookup-item" data-rr-jump-rule="${hit.ruleIndex}">
+              <div style="min-width:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <strong>${escapeHTML(hit.rule.name || hit.rule.id)}</strong>
+                <span class="rr-pill ${hit.exact ? 'ok' : 'info'}">${escapeHTML(hit.reason)}</span>
+                <span class="mono">${escapeHTML(hit.entry)}</span>
+              </div>
+              <span class="rr-pill ${exitInfo.cls}" style="flex-shrink:0;">${escapeHTML(exitInfo.text)}</span>
+            </div>`;
+          }).join('') + (lookup.flat.length > 80 ? `<div class="small muted">仅显示前 80 条（共 ${lookup.flat.length} 条）</div>` : '');
+          resultsEl.querySelectorAll('[data-rr-jump-rule]').forEach((row) => {
+            row.addEventListener('click', () => {
+              state.selectedRouteRuleIndex = Number.parseInt(row.getAttribute('data-rr-jump-rule') || '0', 10);
+              renderRouteRulesEditor();
+            });
+          });
+        }
+      }
+
+      if (!rules.length) {
+        listEl.innerHTML = '<div class="small muted" style="padding:12px;">暂无路由规则组。</div>';
+        detailEl.innerHTML = '<div class="small muted">请点击上方「创建路由规则」新增一个规则组。</div>';
+        return;
+      }
+
+      if (state.selectedRouteRuleIndex < 0 || state.selectedRouteRuleIndex >= rules.length) {
+        state.selectedRouteRuleIndex = 0;
+      }
+      const selectedIdx = state.selectedRouteRuleIndex;
+      listEl.innerHTML = rules.map((rule, idx) => {
+        const hits = lookup.byRule.get(idx) || [];
+        const exitInfo = routeRuleExitSummary(rule);
+        const entryCount = Array.isArray(rule.entries) ? rule.entries.length : 0;
+        return `<div class="rr-rule-list-item${idx === selectedIdx ? ' active' : ''}${hits.length ? ' hit' : ''}" data-rr-select-idx="${idx}">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHTML(rule.name || rule.id || `规则组 ${idx + 1}`)}</strong>
+            ${hits.length ? `<span class="rr-pill ${hits.some((h) => h.exact) ? 'ok' : 'info'}">命中 ${hits.length}</span>` : `<span class="small muted mono">${entryCount} 条</span>`}
+          </div>
+          <div class="small muted" style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHTML(exitInfo.text)}</span>
+            <span class="mono">${escapeHTML(rule.id || '未保存')}</span>
+          </div>
+        </div>`;
+      }).join('');
+
+      const rule = rules[selectedIdx];
+      const exitInfo = routeRuleExitSummary(rule);
+      const currentHits = lookup.byRule.get(selectedIdx) || [];
+      const matchedPreview = currentHits.length
+        ? `<div class="rr-matched-preview">
+            <div style="margin-bottom:4px;font-weight:600;color:#7ee787;">当前规则组命中条目 (${currentHits.length})：</div>
+            <div class="mono" style="display:flex;flex-wrap:wrap;gap:6px;">${currentHits.slice(0, 30).map((h) => `<span class="rr-pill ${h.exact ? 'ok' : 'info'}">${escapeHTML(h.entry)} · ${escapeHTML(h.reason)}</span>`).join('')}</div>
+          </div>`
+        : '';
+
+      detailEl.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong>编辑规则组</strong>
+            <span class="rr-pill ${exitInfo.cls}">当前出口：${escapeHTML(exitInfo.text)}</span>
+            ${rule.id ? `<span class="rr-pill mono">${escapeHTML(rule.id)}</span>` : '<span class="rr-pill warn">新建未保存</span>'}
+          </div>
+          <button class="btn" id="btn-rr-goto-exits" type="button">去选择出口 →</button>
+        </div>
+        <div class="rr-editor-meta">
+          <div class="special-exit-field">
+            <label for="rr-edit-name">规则组名称</label>
+            <input id="rr-edit-name" value="${escapeHTML(rule.name || '')}" />
+          </div>
+          <div class="special-exit-field">
+            <label for="rr-edit-note">备注（可选）</label>
+            <input id="rr-edit-note" value="${escapeHTML(rule.note || '')}" placeholder="用途说明" />
+          </div>
+        </div>
+        ${matchedPreview}
+        <div class="special-exit-field">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <label for="rr-edit-entries">规则条目（每行一条：domain_suffix / domain_prefix / domain_keyword / 通配符 / cidr / ip / asn）</label>
+            <span id="rr-edit-count" class="small muted mono">${Array.isArray(rule.entries) ? rule.entries.length : 0} 条</span>
+          </div>
+          <textarea id="rr-edit-entries" class="mono" spellcheck="false">${escapeHTML(routeRuleEntriesText(rule))}</textarea>
+        </div>
+        <div class="route-rule-actions">
+          <button class="btn primary" id="btn-rr-edit-save" type="button">保存此规则组</button>
+          <button class="btn" id="btn-rr-edit-dedup" type="button">去重并排序条目</button>
+          <button class="btn" id="btn-rr-edit-remove" type="button" style="color:#ff7b72;">删除此规则组</button>
+        </div>
+      `;
+
+      listEl.querySelectorAll('[data-rr-select-idx]').forEach((item) => {
+        item.addEventListener('click', () => {
+          state.selectedRouteRuleIndex = Number.parseInt(item.getAttribute('data-rr-select-idx') || '0', 10);
+          renderRouteRulesEditor();
+        });
+      });
+      document.getElementById('btn-rr-goto-exits').addEventListener('click', () => switchRouteRulesSubTab('exits'));
+      document.getElementById('rr-edit-name').addEventListener('input', (e) => {
+        state.routeRules[selectedIdx].name = String(e.target.value || '').trim();
+      });
+      document.getElementById('rr-edit-note').addEventListener('input', (e) => {
+        state.routeRules[selectedIdx].note = String(e.target.value || '').trim();
+      });
+      document.getElementById('rr-edit-entries').addEventListener('input', (e) => {
+        const entries = String(e.target.value || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+        state.routeRules[selectedIdx].entries = entries;
+        const countEl = document.getElementById('rr-edit-count');
+        if (countEl) countEl.textContent = `${entries.length} 条`;
+      });
+      document.getElementById('btn-rr-edit-dedup').addEventListener('click', () => {
+        const seen = new Set();
+        const cleaned = (Array.isArray(state.routeRules[selectedIdx].entries) ? state.routeRules[selectedIdx].entries : [])
+          .map((line) => String(line || '').trim())
+          .filter((line) => {
+            if (!line) return false;
+            const key = line.toLowerCase();
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          })
+          .sort((a, b) => a.localeCompare(b));
+        state.routeRules[selectedIdx].entries = cleaned;
+        renderRouteRulesEditor();
+        setStatus(`已整理条目：共 ${cleaned.length} 条，请点击保存`, 'ok');
+      });
+      document.getElementById('btn-rr-edit-save').addEventListener('click', () => {
+        saveRouteRule(selectedIdx).catch((err) => setStatus(`保存路由规则失败：${err.message || err}`, 'err'));
+      });
+      document.getElementById('btn-rr-edit-remove').addEventListener('click', () => {
+        const target = state.routeRules[selectedIdx];
+        if (!window.confirm(`确认删除规则组“${target && (target.name || target.id) || selectedIdx + 1}”？需点击「保存全部规则」生效。`)) return;
+        state.routeRules.splice(selectedIdx, 1);
+        state.selectedRouteRuleIndex = Math.max(0, Math.min(selectedIdx, state.routeRules.length - 1));
+        renderRouteRules();
+        setStatus('已移除规则组，请点击「保存全部规则」提交', 'warn');
+      });
+    }
+
     function renderRouteRules() {
-      const body = document.getElementById('route-rules-body');
       const summary = document.getElementById('route-rules-summary');
       const rules = Array.isArray(state.routeRules) ? state.routeRules : [];
       const entryCount = rules.reduce((sum, item) => sum + (Array.isArray(item.entries) ? item.entries.length : 0), 0);
-      summary.textContent = rules.length ? `路由规则 ${rules.length} 个，条目 ${entryCount} 条` : '暂无路由规则';
-      if (!rules.length) {
-        body.innerHTML = '<tr><td colspan="4" class="muted">暂无路由规则。</td></tr>';
-        return;
+      if (summary) summary.textContent = rules.length ? `路由规则组 ${rules.length} 个，条目 ${entryCount} 条` : '暂无路由规则';
+      if (state.routeRulesSubTab === 'editor') {
+        renderRouteRulesEditor();
+      } else {
+        renderRouteRulesClashGrid();
       }
-      body.innerHTML = rules.map((rule, idx) => `
-        <tr>
-          <td>
-            <input data-route-rule-name="${idx}" class="name-input" value="${escapeHTML(rule.name || '')}" />
-            <div class="small muted mono">${escapeHTML(rule.id || '')}</div>
-          </td>
-          <td>
-            <select data-route-rule-action="${idx}">
-              <option value="probe_exit" ${routeRuleAction(rule) === 'probe_exit' ? 'selected' : ''}>探针出口</option>
-              <option value="direct" ${routeRuleAction(rule) === 'direct' ? 'selected' : ''}>直连</option>
-              <option value="reject" ${routeRuleAction(rule) === 'reject' ? 'selected' : ''}>拒绝</option>
-            </select>
-            <div class="route-rule-exit" style="${routeRuleAction(rule) === 'probe_exit' ? '' : 'display:none;'}">
-              <div class="small muted">主出口</div>
-              <select data-route-rule-exit="${idx}">${routeRuleExitNodeOptions(rule.exit_node_id)}</select>
-              <div class="small muted">备用出口</div>
-              <select data-route-rule-backup-exit="${idx}"><option value="">不启用</option>${routeRuleExitNodeOptions(rule.backup_exit_node_id)}</select>
-            </div>
-          </td>
-          <td class="rule-editor">
-            <textarea data-route-rule-entries="${idx}" class="mono" spellcheck="false">${escapeHTML(routeRuleEntriesText(rule))}</textarea>
-          </td>
-          <td>
-            <div class="route-rule-actions">
-              <button class="btn primary" data-route-rule-save="${idx}" type="button">保存</button>
-              <button class="btn" data-route-rule-remove="${idx}" type="button">删除</button>
-            </div>
-          </td>
-        </tr>
-      `).join('');
-      bindRouteRuleEvents();
     }
 
     function currentFakeIPLibrary() {
@@ -2230,75 +2704,6 @@
       setStatus(`Fake IP 库已重置${syncText}`, failed > 0 ? 'warn' : 'ok');
     }
 
-    function bindRouteRuleEvents() {
-      document.querySelectorAll('[data-route-rule-name]').forEach((el) => {
-        el.addEventListener('input', () => {
-          const idx = Number.parseInt(el.getAttribute('data-route-rule-name') || '-1', 10);
-          if (idx >= 0 && idx < state.routeRules.length) state.routeRules[idx].name = String(el.value || '').trim();
-        });
-      });
-      document.querySelectorAll('[data-route-rule-action]').forEach((el) => {
-        el.addEventListener('change', () => {
-          const idx = Number.parseInt(el.getAttribute('data-route-rule-action') || '-1', 10);
-          if (idx < 0 || idx >= state.routeRules.length) return;
-          const action = routeRuleAction({ action: el.value });
-          state.routeRules[idx].action = action;
-          if (action !== 'probe_exit') {
-            state.routeRules[idx].exit_node_id = '';
-            state.routeRules[idx].backup_exit_node_id = '';
-          } else if (!normalizeNodeID(state.routeRules[idx].exit_node_id)) {
-            const first = state.virtualRouterNodeIDs[0] || (state.nodes[0] ? String(state.nodes[0].node_no || '') : '');
-            state.routeRules[idx].exit_node_id = normalizeNodeID(first);
-          }
-          renderRouteRules();
-        });
-      });
-      document.querySelectorAll('[data-route-rule-exit]').forEach((el) => {
-        el.addEventListener('change', () => {
-          const idx = Number.parseInt(el.getAttribute('data-route-rule-exit') || '-1', 10);
-          if (idx >= 0 && idx < state.routeRules.length) {
-            state.routeRules[idx].action = 'probe_exit';
-            state.routeRules[idx].exit_node_id = normalizeNodeID(el.value);
-            if (state.routeRules[idx].backup_exit_node_id === state.routeRules[idx].exit_node_id) {
-              state.routeRules[idx].backup_exit_node_id = '';
-              renderRouteRules();
-            }
-          }
-        });
-      });
-      document.querySelectorAll('[data-route-rule-backup-exit]').forEach((el) => {
-        el.addEventListener('change', () => {
-          const idx = Number.parseInt(el.getAttribute('data-route-rule-backup-exit') || '-1', 10);
-          if (idx >= 0 && idx < state.routeRules.length) {
-            state.routeRules[idx].backup_exit_node_id = normalizeNodeID(el.value);
-          }
-        });
-      });
-      document.querySelectorAll('[data-route-rule-entries]').forEach((el) => {
-        el.addEventListener('input', () => {
-          const idx = Number.parseInt(el.getAttribute('data-route-rule-entries') || '-1', 10);
-          if (idx >= 0 && idx < state.routeRules.length) {
-            state.routeRules[idx].entries = String(el.value || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-          }
-        });
-      });
-      document.querySelectorAll('[data-route-rule-save]').forEach((el) => {
-        el.addEventListener('click', () => {
-          const idx = Number.parseInt(el.getAttribute('data-route-rule-save') || '-1', 10);
-          if (idx < 0 || idx >= state.routeRules.length) return;
-          saveRouteRule(idx).catch((err) => setStatus(`保存路由规则失败：${err.message || err}`, 'err'));
-        });
-      });
-      document.querySelectorAll('[data-route-rule-remove]').forEach((el) => {
-        el.addEventListener('click', () => {
-          const idx = Number.parseInt(el.getAttribute('data-route-rule-remove') || '-1', 10);
-          if (idx < 0 || idx >= state.routeRules.length) return;
-          state.routeRules.splice(idx, 1);
-          renderRouteRules();
-        });
-      });
-    }
-
     function addRouteRule() {
       if (!Array.isArray(state.routeRules)) state.routeRules = [];
       state.routeRules.push({
@@ -2317,7 +2722,10 @@
           'asn:13335',
         ],
       });
-      renderRouteRules();
+      state.selectedRouteRuleIndex = state.routeRules.length - 1;
+      switchRouteRulesSubTab('editor');
+      const nameInput = document.getElementById('rr-edit-name');
+      if (nameInput) nameInput.focus();
     }
 
     function routeRulePayload(rule) {
@@ -2432,14 +2840,14 @@
             Promise.all([loadCloudflareDDNSRecords(), loadVirtualRouter(true)]).catch((err) => setStatus(`刷新拓扑规则失败：${err.message || err}`, 'err'));
           }
           if (state.activeTab === 'route-rules') {
-            loadNodes().then(() => loadRouteRules(true)).catch((err) => setStatus(`刷新路由规则失败：${err.message || err}`, 'err'));
+            Promise.all([loadNodes(), loadRouteRules(true)]).then(() => renderRouteRules()).catch((err) => setStatus(`刷新路由规则失败：${err.message || err}`, 'err'));
           }
           if (state.activeTab === 'linux-router') {
-            loadNodes().then(() => loadLinuxRouters(false)).catch((err) => setStatus(`刷新旁路由失败：${err.message || err}`, 'err'));
+            Promise.all([loadNodes(), loadLinuxRouters(true)]).then(() => { renderLinuxRouters(); setStatus(`旁路由状态已刷新：${state.linuxRouters.length} 个节点`, 'ok'); }).catch((err) => setStatus(`刷新旁路由失败：${err.message || err}`, 'err'));
           }
           if (state.activeTab === 'special-exits') {
-            loadNodes().then(() => loadSpecialExits(true))
-              .then(() => setStatus('二次分流配置与运行状态已刷新', 'ok'))
+            Promise.all([loadNodes(), loadSpecialExits(true)])
+              .then(() => { renderSpecialExits(); setStatus('二次分流配置与运行状态已刷新', 'ok'); })
               .catch((err) => setStatus(`刷新二次分流失败：${err.message || err}`, 'err'));
           }
           if (state.activeTab === 'fake-ip') {
@@ -2500,11 +2908,28 @@
         saveVirtualRouter().catch((err) => setStatus(`保存拓扑规则失败：${err.message || err}`, 'err'));
       });
       document.getElementById('btn-route-rules-refresh').addEventListener('click', () => {
-        loadNodes().then(() => loadRouteRules(false)).catch((err) => setStatus(`刷新路由规则失败：${err.message || err}`, 'err'));
+        Promise.all([loadNodes(), loadRouteRules(false)]).then(() => renderRouteRules()).catch((err) => setStatus(`刷新路由规则失败：${err.message || err}`, 'err'));
       });
       document.getElementById('btn-route-rule-add').addEventListener('click', addRouteRule);
       document.getElementById('btn-route-rules-save').addEventListener('click', () => {
         saveRouteRules().catch((err) => setStatus(`保存路由规则失败：${err.message || err}`, 'err'));
+      });
+      document.querySelectorAll('[data-route-rules-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => switchRouteRulesSubTab(btn.dataset.routeRulesTab));
+      });
+      document.getElementById('rr-exits-filter').addEventListener('input', (event) => {
+        state.routeRulesExitsFilter = String(event.target.value || '');
+        renderRouteRulesClashGrid();
+      });
+      document.getElementById('rr-lookup-input').addEventListener('input', (event) => {
+        state.routeRulesLookupQuery = String(event.target.value || '');
+        renderRouteRulesEditor();
+      });
+      document.getElementById('btn-rr-lookup-clear').addEventListener('click', () => {
+        state.routeRulesLookupQuery = '';
+        const input = document.getElementById('rr-lookup-input');
+        if (input) input.value = '';
+        renderRouteRulesEditor();
       });
       document.getElementById('btn-linux-router-refresh').addEventListener('click', () => {
         loadNodes().then(() => loadLinuxRouters(false)).catch((err) => setStatus(`刷新旁路由失败：${err.message || err}`, 'err'));
@@ -2632,13 +3057,19 @@
     async function bootstrap() {
       bindTabs();
       bindActions();
-      const ok = await ensureSession().catch(() => false);
+      state.bootstrapping = true;
+      const sessionPromise = ensureSession().catch(() => false);
+      const ddnsPromise = loadCloudflareDDNSRecords();
+      const vrPromise = loadVirtualRouter(true);
+      await loadNodes();
+      const ok = await sessionPromise;
       if (!ok) {
         location.href = '/mng';
         return;
       }
-      await loadNodes();
-      await Promise.all([loadCloudflareDDNSRecords(), loadVirtualRouter(true)]);
+      await Promise.all([ddnsPromise, vrPromise]);
+      state.bootstrapping = false;
+      if (state.activeTab === 'topology') renderVirtualRouter();
       setStatus('路由管理页面初始化完成', 'ok');
     }
 

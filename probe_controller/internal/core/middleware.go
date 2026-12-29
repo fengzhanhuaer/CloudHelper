@@ -1,11 +1,14 @@
 package core
 
 import (
+	"compress/gzip"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
 	"os"
 	"strings"
+	"sync"
 )
 
 func enforceProbeScopeMiddleware(next http.Handler) http.Handler {
@@ -99,6 +102,106 @@ func authRequiredMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+var mngGzipWriterPool = sync.Pool{
+	New: func() any {
+		w, _ := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
+		return w
+	},
+}
+
+type mngGzipResponseWriter struct {
+	http.ResponseWriter
+	gz          *gzip.Writer
+	decided     bool
+	useGzip     bool
+	wroteHeader bool
+}
+
+func (w *mngGzipResponseWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
+func (w *mngGzipResponseWriter) decide(status int) {
+	if w.decided {
+		return
+	}
+	w.decided = true
+	if status == http.StatusNoContent || status == http.StatusNotModified || (status >= 100 && status < 200) {
+		return
+	}
+	h := w.ResponseWriter.Header()
+	if strings.TrimSpace(h.Get("Content-Encoding")) != "" {
+		return
+	}
+	ct := strings.ToLower(strings.TrimSpace(h.Get("Content-Type")))
+	if strings.HasPrefix(ct, "text/event-stream") {
+		return
+	}
+	if strings.HasPrefix(ct, "text/") || strings.HasPrefix(ct, "application/json") || strings.HasPrefix(ct, "application/javascript") {
+		w.useGzip = true
+		h.Del("Content-Length")
+		h.Set("Content-Encoding", "gzip")
+		h.Add("Vary", "Accept-Encoding")
+		gz := mngGzipWriterPool.Get().(*gzip.Writer)
+		gz.Reset(w.ResponseWriter)
+		w.gz = gz
+	}
+}
+
+func (w *mngGzipResponseWriter) WriteHeader(status int) {
+	if w.wroteHeader {
+		return
+	}
+	w.wroteHeader = true
+	w.decide(status)
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *mngGzipResponseWriter) Write(p []byte) (int, error) {
+	if !w.wroteHeader {
+		if w.ResponseWriter.Header().Get("Content-Type") == "" {
+			w.ResponseWriter.Header().Set("Content-Type", http.DetectContentType(p))
+		}
+		w.WriteHeader(http.StatusOK)
+	}
+	if w.useGzip && w.gz != nil {
+		return w.gz.Write(p)
+	}
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *mngGzipResponseWriter) Flush() {
+	if w.useGzip && w.gz != nil {
+		_ = w.gz.Flush()
+	}
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (w *mngGzipResponseWriter) close() {
+	if w.gz != nil {
+		_ = w.gz.Close()
+		w.gz.Reset(io.Discard)
+		mngGzipWriterPool.Put(w.gz)
+		w.gz = nil
+	}
+}
+
+func shouldGzipMngRequest(r *http.Request) bool {
+	if r == nil || !strings.Contains(strings.ToLower(r.Header.Get("Accept-Encoding")), "gzip") {
+		return false
+	}
+	if strings.TrimSpace(r.Header.Get("Upgrade")) != "" {
+		return false
+	}
+	p := strings.TrimSpace(r.URL.Path)
+	if strings.HasSuffix(p, "/ws") || strings.HasSuffix(p, "/media") || strings.HasSuffix(p, "/download") {
+		return false
+	}
+	return true
+}
+
 func mngAuthRequiredMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		_, _, err := currentMngSessionFromRequest(r)
@@ -108,6 +211,12 @@ func mngAuthRequiredMiddleware(next http.HandlerFunc) http.HandlerFunc {
 				return
 			}
 			http.Redirect(w, r, "/mng", http.StatusFound)
+			return
+		}
+		if shouldGzipMngRequest(r) {
+			gzw := &mngGzipResponseWriter{ResponseWriter: w}
+			defer gzw.close()
+			next(gzw, r)
 			return
 		}
 		next(w, r)

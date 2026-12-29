@@ -21,12 +21,21 @@ func getMngProbeVirtualRouterConfig(includeFakeIPLibrary bool) (map[string]inter
 	}
 	ensureProbeVirtualRouterStoredAuthFields()
 	ProbeRouteConfigStore.mu.RLock()
-	config := normalizeProbeVirtualRouterConfig(ProbeRouteConfigStore.data.VirtualRouter)
+	rawConfig := ProbeRouteConfigStore.data.VirtualRouter
 	hiddenNodeIDs := append([]string{}, ProbeRouteConfigStore.data.TopologyMatrixHiddenNodeIDs...)
+	var rawFakeIP probeVirtualRouterFakeIPLibrary
 	if includeFakeIPLibrary {
-		config.FakeIPLibrary = normalizeProbeVirtualRouterFakeIPLibrary(ProbeRouteConfigStore.data.VirtualRouterFakeIP)
+		rawFakeIP = ProbeRouteConfigStore.data.VirtualRouterFakeIP
 	}
 	ProbeRouteConfigStore.mu.RUnlock()
+	if !includeFakeIPLibrary {
+		rawConfig.RouteRules = nil
+		rawConfig.FakeIPLibrary = probeVirtualRouterFakeIPLibrary{}
+	}
+	config := normalizeProbeVirtualRouterConfig(rawConfig)
+	if includeFakeIPLibrary {
+		config.FakeIPLibrary = normalizeProbeVirtualRouterFakeIPLibrary(rawFakeIP)
+	}
 	config = enrichProbeVirtualRouterAuthTickets(ensureProbeVirtualRouterAuthFields(ensureProbeVirtualRouterProbeIPsForKnownNodes(config)))
 	cfDomains := listMngProbeVirtualRouterCFDomains()
 	var item any = config
@@ -242,11 +251,10 @@ func getMngProbeVirtualRouterRouteRules() (map[string]interface{}, error) {
 		return nil, fmt.Errorf("probe route config store is not initialized")
 	}
 	ProbeRouteConfigStore.mu.RLock()
-	config := normalizeProbeVirtualRouterConfig(ProbeRouteConfigStore.data.VirtualRouter)
-	config.FakeIPLibrary = normalizeProbeVirtualRouterFakeIPLibrary(ProbeRouteConfigStore.data.VirtualRouterFakeIP)
+	rawRules := append([]probeVirtualRouterRouteRule{}, ProbeRouteConfigStore.data.VirtualRouter.RouteRules...)
 	ProbeRouteConfigStore.mu.RUnlock()
 	return map[string]interface{}{
-		"items": config.RouteRules,
+		"items": normalizeProbeVirtualRouterRouteRules(rawRules),
 	}, nil
 }
 
