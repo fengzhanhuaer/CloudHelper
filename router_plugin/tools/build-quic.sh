@@ -14,16 +14,13 @@ input=$(realpath "${CHVR_QUIC_INPUTS:?Set CHVR_QUIC_INPUTS to the prepared QUIC 
 output=$1
 mkdir -p "$output"
 output=$(realpath "$output")
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-cp -r "$input/picoquic" "$input/picotls" "$work/"
-python3 tools/patch-picoquic.py "$work/picoquic"
-# Brotli certificate compression is disabled on the router.
-sed -i -e '/^FIND_PACKAGE(PkgConfig REQUIRED)$/d' -e '/^PKG_CHECK_MODULES(BROTLI_/d' "$work/picotls/CMakeLists.txt"
-printf '\ninclude("%s/tools/quic-carrier.cmake")\n' "$module" >> "$work/picoquic/CMakeLists.txt"
+jobs="${CHVR_BUILD_JOBS:-$(nproc 2>/dev/null || echo 4)}"
+
 flags='-Os -DNDEBUG -ffunction-sections -fdata-sections'
 args=()
+profile="native"
 if [[ $# -gt 1 ]]; then
+    profile="arm"
     compiler=$2
     headers=$3
     openssl=$4
@@ -39,13 +36,41 @@ if [[ $# -gt 1 ]]; then
 else
     args+=(-DCHVR_JSON_C=json-c -DCMAKE_EXE_LINKER_FLAGS=-Wl,--gc-sections)
 fi
+
+stamp_hash=$(
+    {
+        printf 'profile=%s\nmodule=%s\nflags=%s\nargs=%s\n' "$profile" "$module" "$flags" "${args[*]}"
+        cat tools/prepare-quic.py tools/patch-picoquic.py tools/quic-carrier.cmake tools/build-quic.sh
+    } | sha256sum | awk '{print $1}'
+)
+
+if [[ -w "$input" ]]; then
+    work="$input/work-$profile"
+else
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+fi
+
 cmake="$input/tools/bin/cmake"
-"$cmake" -S "$work/picoquic" -B "$work/build" "${args[@]}" -DCHVR_ROOT="$module" -DCHVR_VERSION="$version" \
-    -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_FLAGS_RELEASE=$flags" -DCMAKE_SKIP_RPATH=ON \
-    -DBUILD_TESTING=OFF -DBUILD_DEMO=OFF -DBUILD_LOGREADER=OFF -DBUILD_PQBENCH=OFF -DBUILD_PICO_SIM=OFF \
-    -DBUILD_HTTP=ON -DPICOQUIC_FETCH_PTLS=ON "-DFETCHCONTENT_SOURCE_DIR_PICOTLS=$work/picotls" \
-    -DWITH_FUSION=OFF -DWITH_DTRACE=OFF -DWITH_AEGIS=OFF
-"$cmake" --build "$work/build" --parallel "${CHVR_BUILD_JOBS:-4}" --target quic-carrier
+if [[ -f "$work/.chvr-build-stamp" && "$(cat "$work/.chvr-build-stamp")" == "$stamp_hash" && -f "$work/build/CMakeCache.txt" ]]; then
+    "$cmake" -B "$work/build" -DCHVR_VERSION="$version"
+else
+    rm -rf "$work"
+    mkdir -p "$work"
+    cp -r "$input/picoquic" "$input/picotls" "$work/"
+    python3 tools/patch-picoquic.py "$work/picoquic"
+    # Brotli certificate compression is disabled on the router.
+    sed -i -e '/^FIND_PACKAGE(PkgConfig REQUIRED)$/d' -e '/^PKG_CHECK_MODULES(BROTLI_/d' "$work/picotls/CMakeLists.txt"
+    printf '\ninclude("%s/tools/quic-carrier.cmake")\n' "$module" >> "$work/picoquic/CMakeLists.txt"
+    "$cmake" -S "$work/picoquic" -B "$work/build" "${args[@]}" -DCHVR_ROOT="$module" -DCHVR_VERSION="$version" \
+        -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_FLAGS_RELEASE=$flags" -DCMAKE_SKIP_RPATH=ON \
+        -DBUILD_TESTING=OFF -DBUILD_DEMO=OFF -DBUILD_LOGREADER=OFF -DBUILD_PQBENCH=OFF -DBUILD_PICO_SIM=OFF \
+        -DBUILD_HTTP=ON -DPICOQUIC_FETCH_PTLS=ON "-DFETCHCONTENT_SOURCE_DIR_PICOTLS=$work/picotls" \
+        -DWITH_FUSION=OFF -DWITH_DTRACE=OFF -DWITH_AEGIS=OFF
+    printf '%s\n' "$stamp_hash" > "$work/.chvr-build-stamp"
+fi
+
+"$cmake" --build "$work/build" --parallel "$jobs" --target quic-carrier
 if [[ $# -gt 1 ]]; then
     "$compiler-strip" -o "$output/quic-carrier" "$work/build/quic-carrier"
     {

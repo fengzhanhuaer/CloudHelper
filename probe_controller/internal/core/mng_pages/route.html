@@ -110,29 +110,20 @@
     .rr-subtab { padding:9px 14px; border:0; border-bottom:2px solid transparent; background:transparent; color:#8b949e; cursor:pointer; font-size:13px; }
     .rr-subtab.active { color:#58a6ff; border-bottom-color:#58a6ff; font-weight:600; }
     .rr-subpane[hidden] { display:none; }
-    .rr-clash-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(360px, 1fr)); gap:12px; margin-top:10px; }
-    .rr-clash-card { border:1px solid #30363d; border-radius:10px; background:#0d1117; padding:12px; display:flex; flex-direction:column; gap:10px; }
-    .rr-clash-head { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; }
-    .rr-clash-title { font-size:14px; font-weight:600; color:#e6edf3; word-break:break-word; }
-    .rr-clash-badges { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:4px; }
+    .rr-exit-table { width:100%; border-collapse:collapse; margin-top:10px; }
+    .rr-exit-table th, .rr-exit-table td { padding:8px 10px; border-bottom:1px solid #21262d; vertical-align:middle; }
+    .rr-exit-table th { color:#8b949e; font-size:12px; font-weight:600; text-align:left; background:#161b22; }
+    .rr-exit-table tr:hover td { background:rgba(88,166,255,0.04); }
+    .rr-exit-table select { width:100%; min-width:160px; max-width:260px; box-sizing:border-box; }
+    .rr-group-cell { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .rr-group-name { font-weight:600; color:#e6edf3; }
     .rr-pill { display:inline-flex; align-items:center; gap:4px; font-size:11px; padding:2px 7px; border-radius:999px; border:1px solid #30363d; color:#8b949e; background:#161b22; }
     .rr-pill.ok { color:#7ee787; border-color:#238636; background:rgba(35,134,54,0.14); }
     .rr-pill.warn { color:#f2cc60; border-color:#9e6a03; background:rgba(158,106,3,0.14); }
     .rr-pill.err { color:#ff7b72; border-color:#da3633; background:rgba(218,54,51,0.14); }
     .rr-pill.info { color:#79c0ff; border-color:#1f6feb; background:rgba(31,111,235,0.14); }
-    .rr-exit-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(126px, 1fr)); gap:6px; }
-    .rr-exit-chip { display:flex; align-items:center; gap:6px; padding:7px 9px; border-radius:8px; border:1px solid #30363d; background:#161b22; color:#c9d1d9; cursor:pointer; font-size:12px; text-align:left; min-width:0; transition:border-color 0.12s, background 0.12s; }
-    .rr-exit-chip:hover { border-color:#58a6ff; background:#1c2330; }
-    .rr-exit-chip.active { border-color:#2ea043; background:rgba(46,160,67,0.18); color:#7ee787; font-weight:600; }
-    .rr-exit-chip.active-direct { border-color:#58a6ff; background:rgba(88,166,255,0.16); color:#79c0ff; font-weight:600; }
-    .rr-exit-chip.active-reject { border-color:#da3633; background:rgba(218,54,51,0.16); color:#ff7b72; font-weight:600; }
-    .rr-exit-chip .rr-chip-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .rr-dot { width:7px; height:7px; border-radius:50%; flex-shrink:0; background:#6e7681; }
-    .rr-dot.online { background:#3fb950; }
-    .rr-dot.direct { background:#58a6ff; }
-    .rr-dot.reject { background:#f85149; }
-    .rr-backup-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding-top:8px; border-top:1px solid #21262d; }
-    .rr-backup-row select { flex:1; max-width:240px; min-width:0; }
+    .rr-exit-grid { display:none; }
+    .rr-backup-row { display:none; }
     .rr-lookup-box { border:1px solid #30363d; border-radius:10px; background:#0d1117; padding:12px; margin-bottom:12px; }
     .rr-lookup-bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
     .rr-lookup-bar input { flex:1; min-width:260px; }
@@ -307,9 +298,9 @@
         <div id="route-rules-exits-pane" class="rr-subpane">
           <div class="row">
             <input id="rr-exits-filter" type="search" placeholder="筛选规则组名称或出口..." style="min-width:240px;" />
-            <span class="small muted">点击节点立即切换该规则组出口（自动保存并同步探针）</span>
+            <span class="small muted">下拉切换出口后自动保存并同步探针</span>
           </div>
-          <div id="route-rules-clash-grid" class="rr-clash-grid"></div>
+          <div id="route-rules-clash-grid"></div>
         </div>
         <div id="route-rules-editor-pane" class="rr-subpane" hidden>
           <div class="rr-lookup-box">
@@ -2373,69 +2364,71 @@
         container.innerHTML = '<div class="box muted small">没有匹配的规则组。</div>';
         return;
       }
-      container.innerHTML = filtered.map(({ rule, idx }) => {
+      const rowsHTML = filtered.map(({ rule, idx }) => {
         const action = routeRuleAction(rule);
         const exitID = normalizeNodeID(rule.exit_node_id);
         const backupID = normalizeNodeID(rule.backup_exit_node_id);
         const entryCount = Array.isArray(rule.entries) ? rule.entries.length : 0;
-        const exitSummary = routeRuleExitSummary(rule);
-        const chips = [
-          `<button class="rr-exit-chip${action === 'direct' ? ' active-direct' : ''}" data-rr-quick-action="${idx}" data-action="direct" type="button" title="直连"><span class="rr-dot direct"></span><span class="rr-chip-label">直连</span></button>`,
-          `<button class="rr-exit-chip${action === 'reject' ? ' active-reject' : ''}" data-rr-quick-action="${idx}" data-action="reject" type="button" title="拒绝"><span class="rr-dot reject"></span><span class="rr-chip-label">拒绝</span></button>`,
+        const currentValue = action === 'probe_exit' && exitID ? `exit:${exitID}` : (action === 'reject' ? 'reject' : 'direct');
+        const mainOptions = [
+          `<option value="direct"${currentValue === 'direct' ? ' selected' : ''}>直连</option>`,
+          `<option value="reject"${currentValue === 'reject' ? ' selected' : ''}>拒绝</option>`,
           ...exitNodes.map((node) => {
-            const active = action === 'probe_exit' && exitID === node.id;
-            return `<button class="rr-exit-chip${active ? ' active' : ''}" data-rr-quick-exit="${idx}" data-exit-id="${escapeHTML(node.id)}" type="button" title="${escapeHTML(node.label)}"><span class="rr-dot${node.online ? ' online' : ''}"></span><span class="rr-chip-label">${escapeHTML(node.label)}</span></button>`;
+            const val = `exit:${node.id}`;
+            const statusMark = node.online ? '● ' : '○ ';
+            return `<option value="${escapeHTML(val)}"${currentValue === val ? ' selected' : ''}>${statusMark}${escapeHTML(node.label)}</option>`;
           }),
         ];
         if (action === 'probe_exit' && exitID && !exitNodes.some((n) => n.id === exitID)) {
-          chips.push(`<button class="rr-exit-chip active" data-rr-quick-exit="${idx}" data-exit-id="${escapeHTML(exitID)}" type="button"><span class="rr-dot"></span><span class="rr-chip-label">${escapeHTML(nodeLabel(exitID))} (当前)</span></button>`);
+          mainOptions.push(`<option value="exit:${escapeHTML(exitID)}" selected>${escapeHTML(nodeLabel(exitID))} (当前)</option>`);
         }
-        const backupRow = action === 'probe_exit'
-          ? `<div class="rr-backup-row">
-              <span class="small muted">备用出口</span>
-              <select data-rr-quick-backup="${idx}"><option value="">不启用</option>${routeRuleExitNodeOptions(backupID)}</select>
-            </div>`
-          : '';
-        return `<div class="rr-clash-card">
-          <div class="rr-clash-head">
-            <div style="min-width:0;">
-              <div class="rr-clash-title">${escapeHTML(rule.name || rule.id || `规则组 ${idx + 1}`)}</div>
-              <div class="rr-clash-badges">
-                <span class="rr-pill ${exitSummary.cls}">${escapeHTML(exitSummary.text)}</span>
-                <span class="rr-pill mono">${entryCount} 条</span>
-                ${rule.id ? `<span class="rr-pill mono">${escapeHTML(rule.id)}</span>` : ''}
-              </div>
+        const backupCell = action === 'probe_exit'
+          ? `<select data-rr-quick-backup="${idx}"><option value="">不启用</option>${routeRuleExitNodeOptions(backupID)}</select>`
+          : '<span class="small muted">—</span>';
+        return `<tr>
+          <td>
+            <div class="rr-group-cell">
+              <span class="rr-group-name">${escapeHTML(rule.name || rule.id || `规则组 ${idx + 1}`)}</span>
+              <span class="rr-pill mono">${entryCount} 条</span>
+              ${rule.id ? `<span class="small muted mono">${escapeHTML(rule.id)}</span>` : ''}
             </div>
-            <button class="btn" data-rr-open-editor="${idx}" type="button" style="flex-shrink:0;">编辑规则</button>
-          </div>
-          <div class="rr-exit-grid">${chips.join('')}</div>
-          ${backupRow}
-        </div>`;
+            ${rule.note ? `<div class="small muted" style="margin-top:2px;">${escapeHTML(rule.note)}</div>` : ''}
+          </td>
+          <td><select data-rr-quick-target="${idx}">${mainOptions.join('')}</select></td>
+          <td>${backupCell}</td>
+          <td><button class="btn" data-rr-open-editor="${idx}" type="button">编辑规则</button></td>
+        </tr>`;
       }).join('');
+      container.innerHTML = `<table class="rr-exit-table">
+        <thead>
+          <tr>
+            <th>规则组</th>
+            <th style="width:240px;">出口</th>
+            <th style="width:220px;">备用出口</th>
+            <th style="width:110px;">操作</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHTML}</tbody>
+      </table>`;
       bindRouteRulesClashEvents();
     }
 
     function bindRouteRulesClashEvents() {
-      document.querySelectorAll('[data-rr-quick-action]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const idx = Number.parseInt(btn.getAttribute('data-rr-quick-action') || '-1', 10);
-          const action = String(btn.getAttribute('data-action') || 'direct');
+      document.querySelectorAll('[data-rr-quick-target]').forEach((sel) => {
+        sel.addEventListener('change', () => {
+          const idx = Number.parseInt(sel.getAttribute('data-rr-quick-target') || '-1', 10);
           if (idx < 0 || idx >= state.routeRules.length) return;
-          state.routeRules[idx].action = action;
-          state.routeRules[idx].exit_node_id = '';
-          state.routeRules[idx].backup_exit_node_id = '';
-          renderRouteRulesClashGrid();
-          saveRouteRule(idx).catch((err) => setStatus(`切换出口失败：${err.message || err}`, 'err'));
-        });
-      });
-      document.querySelectorAll('[data-rr-quick-exit]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const idx = Number.parseInt(btn.getAttribute('data-rr-quick-exit') || '-1', 10);
-          const exitID = normalizeNodeID(btn.getAttribute('data-exit-id'));
-          if (idx < 0 || idx >= state.routeRules.length || !exitID) return;
-          state.routeRules[idx].action = 'probe_exit';
-          state.routeRules[idx].exit_node_id = exitID;
-          if (normalizeNodeID(state.routeRules[idx].backup_exit_node_id) === exitID) {
+          const val = String(sel.value || 'direct');
+          if (val.startsWith('exit:')) {
+            const exitID = normalizeNodeID(val.slice(5));
+            state.routeRules[idx].action = 'probe_exit';
+            state.routeRules[idx].exit_node_id = exitID;
+            if (normalizeNodeID(state.routeRules[idx].backup_exit_node_id) === exitID) {
+              state.routeRules[idx].backup_exit_node_id = '';
+            }
+          } else {
+            state.routeRules[idx].action = val === 'reject' ? 'reject' : 'direct';
+            state.routeRules[idx].exit_node_id = '';
             state.routeRules[idx].backup_exit_node_id = '';
           }
           renderRouteRulesClashGrid();

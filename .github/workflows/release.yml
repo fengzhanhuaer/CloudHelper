@@ -388,8 +388,24 @@ jobs:
           path: ${{ runner.temp }}/cloudhelper-asus-sdk
           key: asus-sdk-v1-${{ hashFiles('router_plugin/ci-inputs.lock.json', 'router_plugin/tools/prepare-ci.py') }}
 
+      - name: Cache Public Plugin Build Environment Image
+        id: cache-router-ci-image
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/cloudhelper-router-ci-image
+          key: router-ci-image-v1-${{ hashFiles('router_plugin/Dockerfile.ci') }}
+
       - name: Build Public Plugin Build Environment
-        run: docker build --secret id=ubuntu-ca,src=/etc/ssl/certs/ca-certificates.crt -f router_plugin/Dockerfile.ci -t cloudhelper-router-ci router_plugin
+        env:
+          IMAGE_CACHE: ${{ runner.temp }}/cloudhelper-router-ci-image
+        run: |
+          if [ -f "$IMAGE_CACHE/cloudhelper-router-ci.tar.gz" ]; then
+            gzip -dc "$IMAGE_CACHE/cloudhelper-router-ci.tar.gz" | docker load
+          else
+            docker build --secret id=ubuntu-ca,src=/etc/ssl/certs/ca-certificates.crt -f router_plugin/Dockerfile.ci -t cloudhelper-router-ci router_plugin
+            mkdir -p "$IMAGE_CACHE"
+            docker save cloudhelper-router-ci | gzip -1 > "$IMAGE_CACHE/cloudhelper-router-ci.tar.gz"
+          fi
 
       - name: Prepare Public SDK and Four Exact Firmware Fixtures
         env:
@@ -407,11 +423,13 @@ jobs:
           go-version: '1.26.4'
           cache-dependency-path: probe_node/go.sum
 
-      - name: Cache Pinned Native QUIC Sources
+      - name: Cache Pinned Native QUIC Sources and Build Tree
         uses: actions/cache@v6
         with:
-          path: ${{ runner.temp }}/cloudhelper-quic/archives
-          key: router-quic-v1-${{ hashFiles('router_plugin/tools/prepare-quic.py') }}
+          path: ${{ runner.temp }}/cloudhelper-quic
+          key: router-quic-v2-${{ hashFiles('router_plugin/Dockerfile.ci', 'router_plugin/tools/prepare-quic.py', 'router_plugin/tools/patch-picoquic.py', 'router_plugin/tools/build-quic.sh', 'router_plugin/tools/quic-carrier.cmake') }}
+          restore-keys: |
+            router-quic-v2-
 
       - name: Build and Verify AX56U V2 Plugin Package
         env:
@@ -445,7 +463,7 @@ jobs:
           sudo modprobe ip6t_REJECT
           docker run --rm --privileged --network none -v "$PWD/router_plugin:/module" \
             -e CHVR_DISPOSABLE_TEST=1 -e CHVR_VERSION cloudhelper-router-ci bash -lc \
-            'make VERSION="$CHVR_VERSION" bin/native/test-platform && python3 tests/test_platform_addresses.py bin/native/test-platform'
+            'make -j"$(nproc)" VERSION="$CHVR_VERSION" bin/native/test-platform && python3 tests/test_platform_addresses.py bin/native/test-platform'
           docker run --rm --privileged --network none -v "$PWD/router_plugin:/module" \
             -e CHVR_DISPOSABLE_TEST=1 cloudhelper-router-ci \
             python3 tests/test_mss_kernel.py bin/native/test-platform
