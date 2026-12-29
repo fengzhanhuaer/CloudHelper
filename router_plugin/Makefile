@@ -27,8 +27,8 @@ $(BUILD)/cloudhelper-router-plugin $(BUILD)/httpd-bridge.so $(BUILD)/httpd-fixtu
 all: $(BUILD)/cloudhelper-router-plugin $(BUILD)/httpd-bridge.so
 $(BUILD)/test-transport: $(CORE_OBJS) $(OBJ_DIR)/src/platform.o tests/test_transport.c $(HEADERS) $(BUILD)/build-version.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE_OBJS) $(OBJ_DIR)/src/platform.o tests/test_transport.c $(LDFLAGS) -Wl,--wrap=vr_controller_link_refresh_done $(LDLIBS) -o $@
-$(BUILD)/test-platform-command: tests/test_platform_command.c $(OBJ_DIR)/src/platform.o $(OBJ_DIR)/src/common.o $(HEADERS) $(BUILD)/build-version.h | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/test_platform_command.c $(OBJ_DIR)/src/platform.o $(OBJ_DIR)/src/common.o $(LDFLAGS) -Wl,--wrap=read -Wl,--wrap=waitpid -Wl,--wrap=fork -Wl,--wrap=posix_spawnp $(LDLIBS) -o $@
+$(BUILD)/test-platform-command: tests/test_platform_command.c src/platform.c $(OBJ_DIR)/src/common.o $(HEADERS) $(BUILD)/build-version.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/test_platform_command.c $(OBJ_DIR)/src/common.o $(LDFLAGS) -Wl,--wrap=read -Wl,--wrap=waitpid -Wl,--wrap=fork -Wl,--wrap=posix_spawnp $(LDLIBS) -o $@
 $(BUILD)/test-addresses: tests/test_addresses.c src/platform.c $(HEADERS) $(BUILD)/build-version.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) tests/test_addresses.c $(LDFLAGS) -Wl,--wrap=posix_spawnp $(LDLIBS) -o $@
 $(BUILD)/test-telemetry: $(CORE_OBJS) $(OBJ_DIR)/src/carrier.o tests/test_telemetry.c $(HEADERS) $(BUILD)/build-version.h | $(BUILD)

@@ -393,18 +393,18 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/cloudhelper-router-ci-image
-          key: router-ci-image-v1-${{ hashFiles('router_plugin/Dockerfile.ci') }}
+          key: router-ci-image-v2-${{ hashFiles('router_plugin/Dockerfile.ci') }}
 
       - name: Build Public Plugin Build Environment
         env:
           IMAGE_CACHE: ${{ runner.temp }}/cloudhelper-router-ci-image
         run: |
-          if [ -f "$IMAGE_CACHE/cloudhelper-router-ci.tar.gz" ]; then
-            gzip -dc "$IMAGE_CACHE/cloudhelper-router-ci.tar.gz" | docker load
+          if [ -f "$IMAGE_CACHE/cloudhelper-router-ci.tar" ]; then
+            docker load -i "$IMAGE_CACHE/cloudhelper-router-ci.tar"
           else
             docker build --secret id=ubuntu-ca,src=/etc/ssl/certs/ca-certificates.crt -f router_plugin/Dockerfile.ci -t cloudhelper-router-ci router_plugin
             mkdir -p "$IMAGE_CACHE"
-            docker save cloudhelper-router-ci | gzip -1 > "$IMAGE_CACHE/cloudhelper-router-ci.tar.gz"
+            docker save -o "$IMAGE_CACHE/cloudhelper-router-ci.tar" cloudhelper-router-ci
           fi
 
       - name: Prepare Public SDK and Four Exact Firmware Fixtures
@@ -421,7 +421,9 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version: '1.26.4'
-          cache-dependency-path: probe_node/go.sum
+          cache-dependency-path: |
+            probe_node/go.sum
+            probe_controller/go.sum
 
       - name: Cache Pinned Native QUIC Sources and Build Tree
         uses: actions/cache@v6
