@@ -16,7 +16,7 @@ INPUTS = (
     ("picotls/deps/picotest", "https://api.github.com/repos/h2o/picotest/tarball/a99858e0c33b97b24cd09ceae729f2be33ec01e1",
      1829, "29a4e9993f100885f7da0952cc66070c19303ce9f44cb4f3998dfa2e774a367a"),
     ("tools", "https://github.com/Kitware/CMake/releases/download/v3.31.10/cmake-3.31.10-linux-x86_64.tar.gz",
-     55010952, "3cb3dd247b6a1de2d0f4b20c6fd4326c9024e984cebc9dc8699758887e566ca7"),
+     55010952, "3cb3dd247b6a1de2d0f4b20c6fd4326c9024e894cebc9dc8699758887e566ca7"),
 )
 
 
