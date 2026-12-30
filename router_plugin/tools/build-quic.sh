@@ -53,7 +53,7 @@ fi
 
 cmake="$input/tools/bin/cmake"
 if [[ -f "$work/.chvr-build-stamp" && "$(cat "$work/.chvr-build-stamp")" == "$stamp_hash" && -f "$work/build/CMakeCache.txt" ]]; then
-    "$cmake" -B "$work/build" -DCHVR_VERSION="$version"
+    "$cmake" -S "$work/picoquic" -B "$work/build" -DCHVR_VERSION="$version"
 else
     rm -rf "$work"
     mkdir -p "$work"
