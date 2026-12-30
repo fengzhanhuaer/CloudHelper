@@ -46,7 +46,7 @@ func detectProbeLocalTUNInstalledLinux() (bool, error) {
 	return true, nil
 }
 
-func ensureProbeLocalLinuxTUNDeviceReady() (string, error) {
+func ensureProbeLocalLinuxTUNDeviceLinkUp() (string, error) {
 	if err := checkProbeLocalLinuxTUNDeviceNode(); err != nil {
 		return "", err
 	}
@@ -68,6 +68,14 @@ func ensureProbeLocalLinuxTUNDeviceReady() (string, error) {
 	}
 	if _, err := probeLocalLinuxRunCommand(5*time.Second, "ip", "link", "set", "dev", dev, "up"); err != nil {
 		return "", fmt.Errorf("set linux tun device up failed: dev=%s: %w", dev, err)
+	}
+	return dev, nil
+}
+
+func ensureProbeLocalLinuxTUNDeviceReady() (string, error) {
+	dev, err := ensureProbeLocalLinuxTUNDeviceLinkUp()
+	if err != nil {
+		return "", err
 	}
 	if err := ensureProbeLocalLinuxInterfaceIPv4(dev, probeLocalTUNInterfaceIPv4); err != nil {
 		return "", err
@@ -118,6 +126,14 @@ func ensureProbeLocalLinuxInterfaceIPv4(dev string, ip string) error {
 	cidr := fmt.Sprintf("%s/%d", ip, probeLocalTUNRouteIPv4PrefixLen)
 	if _, err := probeLocalLinuxRunCommand(5*time.Second, "ip", "-4", "addr", "replace", cidr, "dev", dev); err != nil {
 		return fmt.Errorf("replace linux tun ipv4 failed: dev=%s ip=%s: %w", dev, cidr, err)
+	}
+	return nil
+}
+
+func ensureProbeLocalLinuxHostIPv4(dev string, ip string) error {
+	cidr := fmt.Sprintf("%s/32", ip)
+	if _, err := probeLocalLinuxRunCommand(5*time.Second, "ip", "-4", "addr", "replace", cidr, "dev", dev, "scope", "host"); err != nil {
+		return fmt.Errorf("replace linux tun host ipv4 failed: dev=%s ip=%s: %w", dev, cidr, err)
 	}
 	return nil
 }

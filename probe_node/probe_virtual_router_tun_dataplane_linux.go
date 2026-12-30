@@ -86,7 +86,7 @@ func startProbeVirtualRouterTUNDataPlane() error {
 	}
 	probeLocalLinuxTUNDataPlaneState.mu.Unlock()
 
-	dev, err := ensureProbeLocalLinuxTUNDeviceReady()
+	dev, err := ensureProbeLocalLinuxTUNDeviceLinkUp()
 	if err != nil {
 		return err
 	}

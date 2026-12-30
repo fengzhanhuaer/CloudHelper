@@ -64,12 +64,11 @@ func TestEnsureProbeVirtualRouterPlatformInterfaceIPLinuxAddsDNSAndNodeIP(t *tes
 
 	for _, want := range []string{
 		"ip link set dev probe0 up",
-		"ip -4 addr replace 198.18.0.2/15 dev probe0",
-		"ip -4 route replace 198.18.0.0/15 dev probe0 src 198.18.0.2",
 		"ip -o -4 addr show dev probe0",
 		"ip -4 addr del 198.18.0.21/15 dev probe0",
 		"ip -4 addr replace 198.18.0.11/15 dev probe0",
 		"ip -4 addr del 198.18.0.2/15 dev probe0",
+		"ip -4 addr replace 198.18.0.2/32 dev probe0 scope host",
 		"ip -4 route replace 198.18.0.0/15 dev probe0 src 198.18.0.11",
 	} {
 		if !hasProbeVirtualRouterLinuxCommand(calls, want) {
@@ -79,25 +78,29 @@ func TestEnsureProbeVirtualRouterPlatformInterfaceIPLinuxAddsDNSAndNodeIP(t *tes
 	for _, unwanted := range []string{
 		"ip -4 addr del 198.18.0.11/15 dev probe0",
 		"ip -4 addr del 10.20.30.40/24 dev probe0",
+		"ip -4 addr replace 198.18.0.2/15 dev probe0",
+		"ip -4 route replace 198.18.0.0/15 dev probe0 src 198.18.0.2",
 	} {
 		if hasProbeVirtualRouterLinuxCommand(calls, unwanted) {
 			t.Fatalf("unexpected command %q calls=%v", unwanted, calls)
 		}
 	}
-	// Verify 198.18.0.2/15 was re-added as secondary AFTER being deleted so local DNS listener keeps working
-	// while 198.18.0.11/15 is promoted to primary for Linux MASQUERADE (Docker/forwarded traffic).
+	// Verify 198.18.0.2/15 was deleted BEFORE 198.18.0.2/32 scope host was installed so local
+	// DNS listener keeps working while 198.18.0.11/15 stays the sole scope-global /15 address
+	// for Linux MASQUERADE (Docker/forwarded traffic), and starting the TUN data plane does not
+	// overwrite the fake-IP route src back to 198.18.0.2.
 	delPlaceholderIdx := -1
-	readdPlaceholderIdx := -1
+	hostPlaceholderIdx := -1
 	for i, cmd := range calls {
 		if cmd == "ip -4 addr del 198.18.0.2/15 dev probe0" {
 			delPlaceholderIdx = i
 		}
-		if delPlaceholderIdx >= 0 && i > delPlaceholderIdx && cmd == "ip -4 addr replace 198.18.0.2/15 dev probe0" {
-			readdPlaceholderIdx = i
+		if delPlaceholderIdx >= 0 && i > delPlaceholderIdx && cmd == "ip -4 addr replace 198.18.0.2/32 dev probe0 scope host" {
+			hostPlaceholderIdx = i
 		}
 	}
-	if delPlaceholderIdx < 0 || readdPlaceholderIdx < 0 {
-		t.Fatalf("expected 198.18.0.2/15 to be demoted and re-added as secondary; calls=%v", calls)
+	if delPlaceholderIdx < 0 || hostPlaceholderIdx < 0 {
+		t.Fatalf("expected 198.18.0.2/15 to be replaced with 198.18.0.2/32 scope host; calls=%v", calls)
 	}
 }
 
@@ -230,13 +233,20 @@ func TestEnsureProbeVirtualRouterPlatformInterfaceIPLinuxCreatesDefaultDeviceWhe
 		"ip link show dev cloudhelper0",
 		"ip tuntap add dev cloudhelper0 mode tun",
 		"ip link set dev cloudhelper0 up",
-		"ip -4 addr replace 198.18.0.2/15 dev cloudhelper0",
-		"ip -4 route replace 198.18.0.0/15 dev cloudhelper0 src 198.18.0.2",
 		"ip -4 addr replace 198.18.0.11/15 dev cloudhelper0",
+		"ip -4 addr replace 198.18.0.2/32 dev cloudhelper0 scope host",
 		"ip -4 route replace 198.18.0.0/15 dev cloudhelper0 src 198.18.0.11",
 	} {
 		if !hasProbeVirtualRouterLinuxCommand(calls, want) {
 			t.Fatalf("missing command %q calls=%v", want, calls)
+		}
+	}
+	for _, unwanted := range []string{
+		"ip -4 addr replace 198.18.0.2/15 dev cloudhelper0",
+		"ip -4 route replace 198.18.0.0/15 dev cloudhelper0 src 198.18.0.2",
+	} {
+		if hasProbeVirtualRouterLinuxCommand(calls, unwanted) {
+			t.Fatalf("unexpected command %q calls=%v", unwanted, calls)
 		}
 	}
 }
