@@ -69,6 +69,7 @@ func TestEnsureProbeVirtualRouterPlatformInterfaceIPLinuxAddsDNSAndNodeIP(t *tes
 		"ip -o -4 addr show dev probe0",
 		"ip -4 addr del 198.18.0.21/15 dev probe0",
 		"ip -4 addr replace 198.18.0.11/15 dev probe0",
+		"ip -4 addr del 198.18.0.2/15 dev probe0",
 		"ip -4 route replace 198.18.0.0/15 dev probe0 src 198.18.0.11",
 	} {
 		if !hasProbeVirtualRouterLinuxCommand(calls, want) {
@@ -76,13 +77,27 @@ func TestEnsureProbeVirtualRouterPlatformInterfaceIPLinuxAddsDNSAndNodeIP(t *tes
 		}
 	}
 	for _, unwanted := range []string{
-		"ip -4 addr del 198.18.0.2/15 dev probe0",
 		"ip -4 addr del 198.18.0.11/15 dev probe0",
 		"ip -4 addr del 10.20.30.40/24 dev probe0",
 	} {
 		if hasProbeVirtualRouterLinuxCommand(calls, unwanted) {
 			t.Fatalf("unexpected command %q calls=%v", unwanted, calls)
 		}
+	}
+	// Verify 198.18.0.2/15 was re-added as secondary AFTER being deleted so local DNS listener keeps working
+	// while 198.18.0.11/15 is promoted to primary for Linux MASQUERADE (Docker/forwarded traffic).
+	delPlaceholderIdx := -1
+	readdPlaceholderIdx := -1
+	for i, cmd := range calls {
+		if cmd == "ip -4 addr del 198.18.0.2/15 dev probe0" {
+			delPlaceholderIdx = i
+		}
+		if delPlaceholderIdx >= 0 && i > delPlaceholderIdx && cmd == "ip -4 addr replace 198.18.0.2/15 dev probe0" {
+			readdPlaceholderIdx = i
+		}
+	}
+	if delPlaceholderIdx < 0 || readdPlaceholderIdx < 0 {
+		t.Fatalf("expected 198.18.0.2/15 to be demoted and re-added as secondary; calls=%v", calls)
 	}
 }
 

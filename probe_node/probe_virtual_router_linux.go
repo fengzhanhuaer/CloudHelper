@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -56,6 +57,9 @@ func ensureProbeVirtualRouterPlatformInterfaceIP(ip string) error {
 			return err
 		}
 		if err := ensureProbeLocalLinuxInterfaceIPv4(dev, cleanIP); err != nil {
+			return err
+		}
+		if err := ensureProbeVirtualRouterLinuxPrimaryInterfaceIPv4(dev, cleanIP); err != nil {
 			return err
 		}
 	}
@@ -141,6 +145,76 @@ func probeVirtualRouterLinuxInterfaceIPv4CIDRs(output string) []string {
 		}
 	}
 	return items
+}
+
+// ensureProbeVirtualRouterLinuxPrimaryInterfaceIPv4 guarantees that the node's assigned
+// virtual IP (cleanIP) is the PRIMARY IPv4 address on dev rather than secondary behind the
+// local DNS placeholder IP (198.18.0.2). Linux iptables MASQUERADE (used by Docker bridge
+// containers and forwarded subnets) always selects the outgoing interface's PRIMARY address;
+// if 198.18.0.2 remains primary, forwarded container traffic is SNAT'd to 198.18.0.2 and
+// return packets cannot be routed back to this node.
+func ensureProbeVirtualRouterLinuxPrimaryInterfaceIPv4(dev string, cleanIP string) error {
+	cleanDev := strings.TrimSpace(dev)
+	cleanCurrentIP := strings.TrimSpace(cleanIP)
+	if cleanDev == "" || cleanCurrentIP == "" || cleanCurrentIP == probeLocalTUNInterfaceIPv4 {
+		return nil
+	}
+	output, err := probeLocalLinuxRunCommand(5*time.Second, "ip", "-o", "-4", "addr", "show", "dev", cleanDev)
+	if err != nil {
+		return fmt.Errorf("inspect linux virtual router primary ipv4 failed: dev=%s: %w", cleanDev, err)
+	}
+	placeholderCIDR, currentIsSecondary := probeVirtualRouterLinuxNeedsPrimaryPromotion(output, cleanCurrentIP, probeLocalTUNInterfaceIPv4)
+	if !currentIsSecondary || placeholderCIDR == "" {
+		return nil
+	}
+	// Enable promote_secondaries on dev so deleting the placeholder primary promotes cleanCurrentIP
+	// in-place without tearing down existing sockets bound to cleanCurrentIP.
+	_ = os.WriteFile(fmt.Sprintf("/proc/sys/net/ipv4/conf/%s/promote_secondaries", cleanDev), []byte("1\n"), 0o644)
+	if _, err := probeLocalLinuxRunCommand(5*time.Second, "ip", "-4", "addr", "del", placeholderCIDR, "dev", cleanDev); err != nil {
+		return fmt.Errorf("demote linux tun placeholder ipv4 failed: dev=%s ip=%s: %w", cleanDev, placeholderCIDR, err)
+	}
+	if err := ensureProbeLocalLinuxInterfaceIPv4(cleanDev, cleanCurrentIP); err != nil {
+		return err
+	}
+	if err := ensureProbeLocalLinuxInterfaceIPv4(cleanDev, probeLocalTUNInterfaceIPv4); err != nil {
+		return err
+	}
+	return nil
+}
+
+func probeVirtualRouterLinuxNeedsPrimaryPromotion(output string, currentIP string, placeholderIP string) (placeholderCIDR string, currentIsSecondary bool) {
+	placeholderIsPrimary := false
+	for _, line := range strings.Split(output, "\n") {
+		fields := strings.Fields(strings.TrimSpace(line))
+		cidr := ""
+		secondary := false
+		for index := 0; index < len(fields); index++ {
+			if fields[index] == "inet" && index+1 < len(fields) && cidr == "" {
+				cidr = strings.TrimSpace(fields[index+1])
+			} else if fields[index] == "secondary" {
+				secondary = true
+			}
+		}
+		if cidr == "" {
+			continue
+		}
+		parsedIP, _, err := net.ParseCIDR(cidr)
+		if err != nil || parsedIP == nil {
+			continue
+		}
+		ipStr := parsedIP.String()
+		if ipStr == placeholderIP && !secondary {
+			placeholderIsPrimary = true
+			placeholderCIDR = cidr
+		}
+		if ipStr == currentIP && secondary {
+			currentIsSecondary = true
+		}
+	}
+	if !placeholderIsPrimary {
+		return "", false
+	}
+	return placeholderCIDR, currentIsSecondary
 }
 
 func cleanupProbeVirtualRouterPlatformRoutes() error {
