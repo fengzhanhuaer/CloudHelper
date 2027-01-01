@@ -20,15 +20,16 @@ enum { TX_CONTROL,TX_BUSINESS,TX_BULK };
 enum { TX_SMALL_PACKET = 128, TX_BATCH_BYTES = 1024, TX_BATCH_FRAMES = 8, TX_PACKET_BYTES = 1664 };
 enum { TX_QUEUE_FULL = -2, TX_LINK_RETRY_CAP = 32*1024 };
 struct vr_tx_frame {
+    uint64_t enqueued;
     vr_tx_frame *next;
     size_t length;
     size_t capacity;
-    uint64_t enqueued;
+    size_t frame_bytes;
     unsigned lane;
     unsigned count;
-    size_t frame_bytes;
     uint8_t bytes[];
 };
+typedef char vr_tx_frame_layout_check[(offsetof(vr_tx_frame, bytes) == sizeof(vr_tx_frame)) ? 1 : -1];
 
 uint64_t vr_link_oldest_wait_ms(vr_link *l,uint64_t now)
 {
@@ -668,9 +669,9 @@ static int defer_ip_frame(vr_link *l,const vr_frame *frame,size_t length)
        carrier_allocated(e)+memory>VR_TX_TOTAL_CAP-VR_TX_TOTAL_CONTROL_RESERVE)goto dropped;
     vr_tx_frame *f=malloc(memory);
     if(!f)goto dropped;
+    *f=(vr_tx_frame){.enqueued=vr_millis(),.length=length,.capacity=length,
+        .frame_bytes=length,.lane=TX_BUSINESS,.count=1};
     if(tx_write_frame(f->bytes,length,NULL,length,frame)){free(f);goto dropped;}
-    *f=(vr_tx_frame){.length=length,.capacity=length,.enqueued=vr_millis(),
-        .lane=TX_BUSINESS,.count=1,.frame_bytes=length};
     if(l->tx_retry_tail)l->tx_retry_tail->next=f;else l->tx_retry_head=f;
     l->tx_retry_tail=f;l->tx_retry_bytes+=memory;e->tx_retry_memory+=memory;
     l->tx_retry_held++;
