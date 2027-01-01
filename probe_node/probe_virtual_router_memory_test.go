@@ -63,13 +63,11 @@ func TestProbeExitTCPRelayReturnsAfterPeerReset(t *testing.T) {
 
 func TestProbeVirtualRouterCarrierQueuesSharePayloadBudget(t *testing.T) {
 	const packetSize = 1500
-	const payloadBudget = probeVirtualRouterCarrierPayloadLimit
+	const payloadBudget = 16 << 20
 	links := []*probeVirtualRouterFrameLink{
 		newProbeVirtualRouterFrameLink("memory-test-a", nil, nil, nil),
 		newProbeVirtualRouterFrameLink("memory-test-b", nil, nil, nil),
 		newProbeVirtualRouterFrameLink("memory-test-c", nil, nil, nil),
-		newProbeVirtualRouterFrameLink("memory-test-d", nil, nil, nil),
-		newProbeVirtualRouterFrameLink("memory-test-e", nil, nil, nil),
 	}
 	for _, link := range links {
 		defer stopProbeVirtualRouterFrameLink(link)
@@ -78,7 +76,7 @@ func TestProbeVirtualRouterCarrierQueuesSharePayloadBudget(t *testing.T) {
 	var before, loaded runtime.MemStats
 	runtime.ReadMemStats(&before)
 	queued := 0
-	for i := 0; i < 8000; i++ {
+	for i := 0; i < 4000; i++ {
 		for _, link := range links {
 			frame := probeVirtualRouterFrame{MainType: probeVirtualRouterFrameMainTypeIP, Data: make([]byte, packetSize)}
 			if link.rx.TryPush(frame) {
@@ -92,8 +90,8 @@ func TestProbeVirtualRouterCarrierQueuesSharePayloadBudget(t *testing.T) {
 	if queued*packetSize > payloadBudget {
 		t.Errorf("combined frame queues retained %d payload bytes, limit=%d", queued*packetSize, payloadBudget)
 	}
-	if queued*packetSize < payloadBudget-(1<<20) {
-		t.Errorf("combined data queues only used %d bytes of the %d budget", queued*packetSize, payloadBudget)
+	if queued*packetSize < payloadBudget-(512<<10) {
+		t.Errorf("combined data queues only used %d bytes of the 16 MiB budget", queued*packetSize)
 	}
 	if _, ok := links[0].rx.TryPop(); !ok {
 		t.Fatal("expected a queued frame to drain")

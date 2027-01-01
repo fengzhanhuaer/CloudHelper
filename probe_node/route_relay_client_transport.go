@@ -49,6 +49,9 @@ func dialProbeRouteBoundQUIC(ctx context.Context, dialHostPort string, tlsConf *
 	if err != nil {
 		return nil, err
 	}
+	if udpConn, ok := packetConn.(*net.UDPConn); ok {
+		tuneProbeRouteUDPConn(udpConn)
+	}
 	quicConn, err := quic.Dial(ctx, packetConn, remoteAddr, tlsConf, quicConf)
 	if err != nil {
 		_ = packetConn.Close()

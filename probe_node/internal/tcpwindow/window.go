@@ -10,9 +10,9 @@ import (
 )
 
 const (
-	BitsPerSecond  = 1_024_000_000
+	BitsPerSecond  = 500_000_000
 	Payload        = BitsPerSecond / 8 * 300 / 1_000
-	InitialPayload = 512 << 10
+	InitialPayload = 256 << 10
 	InitialBuffer  = 2 * InitialPayload
 	// gVisor accounts for packet overhead at twice cwnd*MSS.
 	MaxBuffer = 2 * Payload

@@ -164,13 +164,13 @@ const (
 	probeRouteRelayProtocolProbeTimeout  = 6 * time.Second
 	probeRouteRelayProtocolSwitchMinHold = 30 * time.Second
 	// Carrier writes are commonly bandwidth-delay limited. These buffers cover
-	// a 1024 Mbps multi-batch burst without changing the wire protocol.
-	probeRouteRelayWebSocketBufferBytes     = 512 * 1024
-	probeRouteRelayWebSocketWriteBatchBytes = 1024 * 1024
-	probeRouteRelayWebSocketWriteQueueDepth = 32
+	// a multi-batch burst without changing the wire protocol.
+	probeRouteRelayWebSocketBufferBytes     = 256 * 1024
+	probeRouteRelayWebSocketWriteBatchBytes = 512 * 1024
+	probeRouteRelayWebSocketWriteQueueDepth = 16
 	probeRouteRelayWebSocketSlowWriteTrace  = 200 * time.Millisecond
-	probeRouteRelayTCPSocketBufferBytes     = 16 * 1024 * 1024
-	probeRouteRelayUDPSocketBufferBytes     = 16 * 1024 * 1024
+	probeRouteRelayTCPSocketBufferBytes     = 4 * 1024 * 1024
+	probeRouteRelayUDPSocketBufferBytes     = 4 * 1024 * 1024
 	probeRouteRelayTCPKeepAlivePeriod       = 30 * time.Second
 	probeRouteAuthReplayFileName            = "probe_vroute_auth_replay.json"
 
@@ -358,20 +358,9 @@ func applyProbeRouteTCPConnTuningWithContext(conn *net.TCPConn, context string) 
 	_ = conn.SetNoDelay(true)
 	_ = conn.SetKeepAlive(true)
 	_ = conn.SetKeepAlivePeriod(probeRouteRelayTCPKeepAlivePeriod)
+	readErr := conn.SetReadBuffer(probeRouteRelayTCPSocketBufferBytes)
+	writeErr := conn.SetWriteBuffer(probeRouteRelayTCPSocketBufferBytes)
 	actualRead, actualWrite, snapshotErr := probeRouteTCPConnSocketBufferSnapshot(conn)
-	var readErr error
-	var writeErr error
-	needRead := snapshotErr != nil || probeRouteTCPConnSocketBufferEffectiveBytes(actualRead) < probeRouteRelayTCPSocketBufferBytes
-	needWrite := snapshotErr != nil || probeRouteTCPConnSocketBufferEffectiveBytes(actualWrite) < probeRouteRelayTCPSocketBufferBytes
-	if needRead {
-		readErr = conn.SetReadBuffer(probeRouteRelayTCPSocketBufferBytes)
-	}
-	if needWrite {
-		writeErr = conn.SetWriteBuffer(probeRouteRelayTCPSocketBufferBytes)
-	}
-	if needRead || needWrite {
-		actualRead, actualWrite, snapshotErr = probeRouteTCPConnSocketBufferSnapshot(conn)
-	}
 	forceAttempted := false
 	var forceReadErr error
 	var forceWriteErr error

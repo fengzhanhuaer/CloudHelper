@@ -109,7 +109,7 @@ func TestProbeExitFlowsShareOneRateLimit(t *testing.T) {
 		t.Fatal("concurrent flows had independent burst allowances")
 	}
 	if pacer.AllowN(now.Add(time.Millisecond/2), probeExitPacingBatch) || !pacer.AllowN(now.Add(2*time.Millisecond), probeExitPacingBatch) {
-		t.Fatal("shared budget did not refill at 1024 Mbps")
+		t.Fatal("shared budget did not refill at 500 Mbps")
 	}
 }
 

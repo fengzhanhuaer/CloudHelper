@@ -21,10 +21,10 @@ const (
 	probeLocalTUNSessionRingCapacity    = 0x400000
 	probeLocalTUNReadWaitTimeoutMillis  = 250
 	probeLocalTUNReadLoopSleepOnNoEvent = 50 * time.Millisecond
-	probeLocalTUNInboundQueueFrames     = 4096
+	probeLocalTUNInboundQueueFrames     = 2048
 	probeLocalTUNInboundInitialFrames   = 128
 	probeLocalTUNInboundDispatchShards  = 8
-	probeLocalTUNOutboundQueueFrames    = 8192
+	probeLocalTUNOutboundQueueFrames    = 4096
 	probeLocalTUNOutboundInitialFrames  = 256
 	probeLocalTUNPooledPacketCapacity   = 2048
 	probeLocalTUNSlowWriteThreshold     = 10 * time.Millisecond

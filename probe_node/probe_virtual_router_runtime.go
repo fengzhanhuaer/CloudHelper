@@ -34,23 +34,23 @@ const (
 	probeVirtualRouterRuntimeRole          = "virtual_router"
 	// Keep several high-latency carrier batches in memory so transient relay
 	// stalls apply bounded backpressure instead of dropping IP frames at once.
-	probeVirtualRouterFrameLinkTXBufferFrames               = 1024
-	probeVirtualRouterFrameLinkTXInitialFrames              = 64
+	probeVirtualRouterFrameLinkTXBufferFrames               = 512
+	probeVirtualRouterFrameLinkTXInitialFrames              = 32
 	probeVirtualRouterFrameLinkTXControlBufferFrames        = 32
 	probeVirtualRouterFrameLinkTXControlInitialFrames       = 8
-	probeVirtualRouterFrameLinkTXBulkBufferFrames           = 256
-	probeVirtualRouterFrameLinkTXBulkInitialFrames          = 32
+	probeVirtualRouterFrameLinkTXBulkBufferFrames           = 128
+	probeVirtualRouterFrameLinkTXBulkInitialFrames          = 16
 	probeVirtualRouterFrameLinkTXBusinessQuantum            = 8
-	probeVirtualRouterFrameLinkTXBatchBytes                 = 512 * 1024
+	probeVirtualRouterFrameLinkTXBatchBytes                 = 256 * 1024
 	probeVirtualRouterFrameLinkTXCoalesceWindow             = 200 * time.Microsecond
-	probeVirtualRouterFrameLinkRXBufferFrames               = 8192
+	probeVirtualRouterFrameLinkRXBufferFrames               = 4096
 	probeVirtualRouterFrameLinkRXInitialFrames              = 256
 	probeVirtualRouterFrameLinkRXDispatchShards             = 8
-	probeVirtualRouterFrameLinkRXDispatchShardBufferFrames  = 2048
+	probeVirtualRouterFrameLinkRXDispatchShardBufferFrames  = 1024
 	probeVirtualRouterFrameLinkRXDispatchShardInitialFrames = 64
 	probeVirtualRouterCarrierMaxCount                       = routewire.DirectCarrierSlots
-	probeVirtualRouterCarrierTXInitialFrames                = 32
-	probeVirtualRouterCarrierTXBufferFrames                 = 1024
+	probeVirtualRouterCarrierTXInitialFrames                = 8
+	probeVirtualRouterCarrierTXBufferFrames                 = 64
 	probeVirtualRouterCarrierFlowBindingTTL                 = 10 * time.Minute
 	probeVirtualRouterCarrierFlowBindingMax                 = 65536
 	probeVirtualRouterRXDispatchDropLogPeriod               = time.Second
@@ -456,6 +456,9 @@ func startProbeVirtualRouterRelayServer(rt *probeVirtualRouterRuntime) error {
 	} else if udpPacketConn, listenErr := net.ListenPacket("udp", listenAddr); listenErr != nil {
 		log.Printf("warning: probe virtual router h3 relay udp listen failed: route=%s listen=%s err=%v", cfg.routeID, listenAddr, listenErr)
 	} else {
+		if udpConn, ok := udpPacketConn.(*net.UDPConn); ok {
+			tuneProbeRouteUDPConn(udpConn)
+		}
 		relay.udpPacketConn = udpPacketConn
 		h3 := &http3.Server{
 			Addr: listenAddr,

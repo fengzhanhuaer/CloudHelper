@@ -16,8 +16,8 @@ import (
 
 const (
 	probeVRouteProxyTCPOpenTimeout      = 12 * time.Second
-	probeVRouteProxyTCPInboundQueueSize = 1024
-	probeVRouteProxyTCPInboundInitial   = 32
+	probeVRouteProxyTCPInboundQueueSize = 256
+	probeVRouteProxyTCPInboundInitial   = 16
 )
 
 type probeVRouteProxyTCPSession struct {

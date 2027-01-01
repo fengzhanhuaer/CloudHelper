@@ -1,10 +1,13 @@
 package core
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -13,22 +16,31 @@ import (
 )
 
 const (
-	mngAuthStoreField      = "mng_auth"
-	mngSessionCookieName   = "mng_session"
-	mngSessionTTL          = 8 * time.Hour
-	mngLoginFailThreshold  = 5
-	mngLoginFreezeDuration = 5 * time.Minute
-	mngMinPasswordLength   = 8
-	mngMaxPasswordLength   = 128
-	mngMaxUsernameLength   = 64
+	mngAuthStoreField       = "mng_auth"
+	mngSessionCookieName    = "mng_session"
+	mngSessionTTL           = 30 * 24 * time.Hour
+	mngSessionRefreshWindow = 24 * time.Hour
+	mngMaxPersistedSessions = 32
+	mngLoginFailThreshold   = 5
+	mngLoginFreezeDuration  = 5 * time.Minute
+	mngMinPasswordLength    = 8
+	mngMaxPasswordLength    = 128
+	mngMaxUsernameLength    = 64
 )
 
+type mngPersistedSession struct {
+	TokenHash string `json:"token_hash"`
+	Username  string `json:"username"`
+	ExpiresAt string `json:"expires_at"`
+}
+
 type mngAuthState struct {
-	Registered   bool   `json:"registered"`
-	Username     string `json:"username,omitempty"`
-	PasswordHash string `json:"password_hash,omitempty"`
-	CreatedAt    string `json:"created_at,omitempty"`
-	UpdatedAt    string `json:"updated_at,omitempty"`
+	Registered   bool                  `json:"registered"`
+	Username     string                `json:"username,omitempty"`
+	PasswordHash string                `json:"password_hash,omitempty"`
+	CreatedAt    string                `json:"created_at,omitempty"`
+	UpdatedAt    string                `json:"updated_at,omitempty"`
+	Sessions     []mngPersistedSession `json:"sessions,omitempty"`
 }
 
 type mngSessionState struct {
@@ -82,13 +94,74 @@ func ensureMngAuthManager() (*mngAuthManager, error) {
 		return nil, err
 	}
 
+	now := time.Now()
+	sessions := make(map[string]mngSessionState, len(state.Sessions))
+	for _, item := range state.Sessions {
+		tokenHash := strings.TrimSpace(item.TokenHash)
+		username := normalizeUsername(item.Username)
+		if tokenHash == "" || username == "" {
+			continue
+		}
+		expiresAt, parseErr := time.Parse(time.RFC3339, strings.TrimSpace(item.ExpiresAt))
+		if parseErr != nil || !expiresAt.After(now) {
+			continue
+		}
+		sessions[tokenHash] = mngSessionState{
+			Username:  username,
+			ExpiresAt: expiresAt,
+		}
+	}
+
 	mngAuthInstance = &mngAuthManager{
 		state:           state,
-		sessions:        make(map[string]mngSessionState),
+		sessions:        sessions,
 		loginFailed:     make(map[string]int),
 		loginFrozenTill: make(map[string]time.Time),
 	}
 	return mngAuthInstance, nil
+}
+
+func hashMngSessionToken(token string) string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(token)))
+	return hex.EncodeToString(sum[:])
+}
+
+func (m *mngAuthManager) persistSessionsLocked(now time.Time) {
+	if Store == nil || !m.state.Registered {
+		return
+	}
+	type candidate struct {
+		tokenHash string
+		state     mngSessionState
+	}
+	list := make([]candidate, 0, len(m.sessions))
+	for key, sess := range m.sessions {
+		if !sess.ExpiresAt.After(now) {
+			continue
+		}
+		list = append(list, candidate{tokenHash: key, state: sess})
+	}
+	sort.Slice(list, func(i, j int) bool {
+		return list[i].state.ExpiresAt.After(list[j].state.ExpiresAt)
+	})
+	if len(list) > mngMaxPersistedSessions {
+		for _, dropped := range list[mngMaxPersistedSessions:] {
+			delete(m.sessions, dropped.tokenHash)
+		}
+		list = list[:mngMaxPersistedSessions]
+	}
+	persisted := make([]mngPersistedSession, 0, len(list))
+	for _, item := range list {
+		persisted = append(persisted, mngPersistedSession{
+			TokenHash: item.tokenHash,
+			Username:  item.state.Username,
+			ExpiresAt: item.state.ExpiresAt.UTC().Format(time.RFC3339),
+		})
+	}
+	m.state.Sessions = persisted
+	if err := persistMngAuthSessions(m.state); err != nil {
+		log.Printf("warning: failed to persist mng sessions: %v", err)
+	}
 }
 
 func loadMngAuthStateFromStore() (mngAuthState, error) {
@@ -137,6 +210,18 @@ func persistMngAuthState(state mngAuthState) error {
 	Store.mu.Unlock()
 
 	return Store.Save()
+}
+
+func persistMngAuthSessions(state mngAuthState) error {
+	if Store == nil {
+		return errors.New("store is not initialized")
+	}
+
+	Store.mu.Lock()
+	Store.Data[mngAuthStoreField] = state
+	Store.mu.Unlock()
+
+	return Store.SaveWithoutAutoBackup()
 }
 
 func (m *mngAuthManager) registered() bool {
@@ -233,16 +318,22 @@ func (m *mngAuthManager) login(ip, username, password string) (string, mngSessio
 		Username:  m.state.Username,
 		ExpiresAt: now.Add(mngSessionTTL),
 	}
-	m.sessions[token] = state
+	m.sessions[hashMngSessionToken(token)] = state
 	delete(m.loginFailed, ip)
 	delete(m.loginFrozenTill, ip)
+	m.persistSessionsLocked(now)
 	return token, state, nil
 }
 
 func (m *mngAuthManager) sessionByToken(token string) (mngSessionState, bool) {
+	session, _, ok := m.resolveSession(token, false)
+	return session, ok
+}
+
+func (m *mngAuthManager) resolveSession(token string, allowRefresh bool) (mngSessionState, bool, bool) {
 	token = strings.TrimSpace(token)
 	if token == "" {
-		return mngSessionState{}, false
+		return mngSessionState{}, false, false
 	}
 
 	now := time.Now()
@@ -250,15 +341,28 @@ func (m *mngAuthManager) sessionByToken(token string) (mngSessionState, bool) {
 	defer m.mu.Unlock()
 	m.cleanupExpiredLocked(now)
 
-	session, ok := m.sessions[token]
+	key := hashMngSessionToken(token)
+	session, ok := m.sessions[key]
 	if !ok {
-		return mngSessionState{}, false
+		key = token
+		session, ok = m.sessions[key]
+	}
+	if !ok {
+		return mngSessionState{}, false, false
 	}
 	if now.After(session.ExpiresAt) {
-		delete(m.sessions, token)
-		return mngSessionState{}, false
+		delete(m.sessions, key)
+		m.persistSessionsLocked(now)
+		return mngSessionState{}, false, false
 	}
-	return session, true
+	refreshed := false
+	if allowRefresh && session.ExpiresAt.Sub(now) <= mngSessionTTL-mngSessionRefreshWindow {
+		session.ExpiresAt = now.Add(mngSessionTTL)
+		m.sessions[key] = session
+		m.persistSessionsLocked(now)
+		refreshed = true
+	}
+	return session, refreshed, true
 }
 
 func (m *mngAuthManager) logoutToken(token string) {
@@ -267,8 +371,15 @@ func (m *mngAuthManager) logoutToken(token string) {
 		return
 	}
 
+	now := time.Now()
 	m.mu.Lock()
+	_, hadHash := m.sessions[hashMngSessionToken(token)]
+	_, hadRaw := m.sessions[token]
+	delete(m.sessions, hashMngSessionToken(token))
 	delete(m.sessions, token)
+	if hadHash || hadRaw {
+		m.persistSessionsLocked(now)
+	}
 	m.mu.Unlock()
 }
 
@@ -298,21 +409,26 @@ func extractMngSessionToken(r *http.Request) (string, error) {
 }
 
 func currentMngSessionFromRequest(r *http.Request) (mngSessionState, string, error) {
+	session, token, _, err := currentMngSessionWithRefresh(r, false)
+	return session, token, err
+}
+
+func currentMngSessionWithRefresh(r *http.Request, allowRefresh bool) (mngSessionState, string, bool, error) {
 	mgr, err := ensureMngAuthManager()
 	if err != nil {
-		return mngSessionState{}, "", err
+		return mngSessionState{}, "", false, err
 	}
 
 	token, err := extractMngSessionToken(r)
 	if err != nil {
-		return mngSessionState{}, "", err
+		return mngSessionState{}, "", false, err
 	}
 
-	session, ok := mgr.sessionByToken(token)
+	session, refreshed, ok := mgr.resolveSession(token, allowRefresh)
 	if !ok {
-		return mngSessionState{}, "", errors.New("invalid or expired mng session")
+		return mngSessionState{}, "", false, errors.New("invalid or expired mng session")
 	}
-	return session, token, nil
+	return session, token, refreshed, nil
 }
 
 func setMngSessionCookie(w http.ResponseWriter, r *http.Request, token string, expiresAt time.Time) {
@@ -325,7 +441,7 @@ func setMngSessionCookie(w http.ResponseWriter, r *http.Request, token string, e
 		Value:    token,
 		Path:     "/mng",
 		HttpOnly: true,
-		SameSite: http.SameSiteStrictMode,
+		SameSite: http.SameSiteLaxMode,
 		Secure:   isHTTPSRequest(r),
 		MaxAge:   maxAge,
 		Expires:  expiresAt,
@@ -338,7 +454,7 @@ func clearMngSessionCookie(w http.ResponseWriter, r *http.Request) {
 		Value:    "",
 		Path:     "/mng",
 		HttpOnly: true,
-		SameSite: http.SameSiteStrictMode,
+		SameSite: http.SameSiteLaxMode,
 		Secure:   isHTTPSRequest(r),
 		MaxAge:   -1,
 		Expires:  time.Unix(0, 0),

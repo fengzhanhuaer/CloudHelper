@@ -9,7 +9,7 @@ import (
 	"github.com/quic-go/quic-go"
 )
 
-const initialQUICConnectionWindow = 1 << 20
+const initialQUICConnectionWindow = 256 << 10
 
 // QUICWindows bounds the aggregate receive window across the process's QUIC sockets.
 type QUICWindows struct {
@@ -34,7 +34,7 @@ func (p *QUICWindows) limits() (uint64, uint64) {
 func (p *QUICWindows) Config(maxIncomingStreams int64) *quic.Config {
 	initial, limit := p.limits()
 	return &quic.Config{
-		InitialStreamReceiveWindow:     min(512<<10, initial),
+		InitialStreamReceiveWindow:     min(128<<10, initial),
 		MaxStreamReceiveWindow:         limit,
 		InitialConnectionReceiveWindow: initial,
 		MaxConnectionReceiveWindow:     limit,

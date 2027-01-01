@@ -9,9 +9,9 @@
 #include <unistd.h>
 
 enum {
-    TUN_QUEUE_PACKETS = 512,
+    TUN_QUEUE_PACKETS = 256,
     TUN_HIGH_WATER = TUN_QUEUE_PACKETS * 3 / 4,
-    TUN_WRITE_BATCH = 32,
+    TUN_WRITE_BATCH = 16,
     TUN_PACKET_BYTES = 2048
 };
 

@@ -159,21 +159,21 @@ static void test_tun_drain(void)
     ack[33] = 0x10;
     tcp_checksums(ack);
     assert(!vr_packet_rewrite(ack,sizeof(ack),inet_addr("198.18.0.7"),inet_addr("198.18.0.8"),40001,443));
-    for (unsigned i = 0; i < 36; i++) {
+    for (unsigned i = 0; i < 20; i++) {
         ack[5] = (uint8_t)i;
         tcp_checksums(ack);
         assert(write(pair[1], ack, sizeof(ack)) == sizeof(ack));
     }
     drain_clock = 100;
     vr_tun_drain(e);
-    assert(drain_forwarded == 32);
+    assert(drain_forwarded == 16);
     packet_cost_ms = 2;
     vr_tun_drain(e);
-    assert(drain_forwarded == 34);
+    assert(drain_forwarded == 18);
     packet_cost_ms = 0;
     vr_tun_drain(e);
     vr_tun_drain(e);
-    assert(drain_forwarded == 36);
+    assert(drain_forwarded == 20);
     drain_clock = 0;
     close(pair[0]);close(pair[1]);close(pipe_fds[0]);close(pipe_fds[1]);
     json_object_put(e->policy);pthread_mutex_destroy(&e->mutex);free(e);
@@ -181,7 +181,7 @@ static void test_tun_drain(void)
 
 static void test_tun_writer(void)
 {
-    enum { packets=1024 };
+    enum { packets=512 };
     int fds[2];
     vr_engine *e=engine("7","198.18.0.7",fds);
     e->observation.active=1;
@@ -191,7 +191,7 @@ static void test_tun_writer(void)
     assert(!vr_tun_writer_start(e));
     json_object *stats=vr_tun_writer_status(e);
     unsigned capacity=(unsigned)json_object_get_int(vr_member(stats,"capacity_packets"));
-    assert(capacity==512);
+    assert(capacity==256);
     json_object_put(stats);
     for(unsigned i=0;i<packets;i++) {
         if(i==capacity) {
@@ -204,7 +204,7 @@ static void test_tun_writer(void)
             pthread_mutex_unlock(&writer_gate);
         }
         int pressure=vr_tun_write(e,&i,sizeof(i));
-        if(i<capacity)assert(pressure==(i>=capacity*3/4));
+        if(i<capacity)assert(pressure==(i>=192));
     }
     vr_tun_writer_flush(e);
     stats=vr_tun_writer_status(e);
@@ -240,7 +240,7 @@ static void test_tun_reader(void)
 {
     int pipes[2],pair[2];vr_engine *e=engine("7","198.18.0.7",pipes);
     assert(!socketpair(AF_UNIX,SOCK_DGRAM|SOCK_NONBLOCK,0,pair));
-    int send_buffer=1024*1024;
+    int send_buffer=512*1024;
     assert(!setsockopt(pair[1],SOL_SOCKET,SO_SNDBUF,&send_buffer,sizeof(send_buffer)));
     e->tun=pair[0];
     assert(!vr_tun_reader_start(e));
@@ -250,15 +250,13 @@ static void test_tun_reader(void)
     uint8_t ack[40]={0x45,0,0,40,0,0,0x40,0,64,6};
     ack[32]=0x50;ack[33]=0x10;tcp_checksums(ack);
     assert(!vr_packet_rewrite(ack,sizeof(ack),inet_addr("198.18.0.7"),inet_addr("198.18.0.8"),40001,443));
-    enum { packets=640 };
+    enum { packets=320 };
     for(unsigned i=0;i<packets;i++) {
         ack[4]=(uint8_t)(i>>8);ack[5]=(uint8_t)i;tcp_checksums(ack);
         assert(write(pair[1],ack,sizeof(ack))==sizeof(ack));
-        if(i==255)wait_reader_queue(e,256);
-        if(i==511)wait_reader_queue(e,512);
     }
     assert(poll(&wake,1,1000)==1&&(wake.revents&POLLIN));
-    wait_reader_queue(e,512);
+    wait_reader_queue(e,256);
     drain_clock=100;drain_forwarded=0;
     vr_tun_drain(e);
     assert(drain_forwarded==64&&poll(&wake,1,0)==1);
@@ -269,8 +267,8 @@ static void test_tun_reader(void)
     assert(drain_forwarded==packets&&poll(&wake,1,0)==0);
     drain_clock=0;
     json_object *status=vr_tun_reader_status(e);
-    assert(json_object_get_int(vr_member(status,"capacity_packets"))==512);
-    assert(json_object_get_int(vr_member(status,"peak_packets"))==512);
+    assert(json_object_get_int(vr_member(status,"capacity_packets"))==256);
+    assert(json_object_get_int(vr_member(status,"peak_packets"))==256);
     assert(json_object_get_int64(vr_member(status,"read_packets"))==packets);
     assert(json_object_get_int64(vr_member(status,"full_events"))>0);
     assert(json_object_get_int(vr_member(status,"read_errors"))==0);
@@ -279,12 +277,8 @@ static void test_tun_reader(void)
     assert(vr_tun_reader_poll_fd(e)==e->tun);
 
     assert(!vr_tun_reader_start(e));
-    for(unsigned i=0;i<packets;i++) {
-        assert(write(pair[1],ack,sizeof(ack))==sizeof(ack));
-        if(i==255)wait_reader_queue(e,256);
-        if(i==511)wait_reader_queue(e,512);
-    }
-    wait_reader_queue(e,512);
+    for(unsigned i=0;i<packets;i++)assert(write(pair[1],ack,sizeof(ack))==sizeof(ack));
+    wait_reader_queue(e,256);
     vr_tun_reader_stop(e);
     close(pair[0]);close(pair[1]);close(pipes[0]);close(pipes[1]);
     json_object_put(e->policy);pthread_mutex_destroy(&e->mutex);free(e);

@@ -204,7 +204,7 @@ func shouldGzipMngRequest(r *http.Request) bool {
 
 func mngAuthRequiredMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		_, _, err := currentMngSessionFromRequest(r)
+		session, token, refreshed, err := currentMngSessionWithRefresh(r, true)
 		if err != nil {
 			if strings.HasPrefix(strings.TrimSpace(r.URL.Path), "/mng/api/") {
 				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or expired mng session"})
@@ -212,6 +212,9 @@ func mngAuthRequiredMiddleware(next http.HandlerFunc) http.HandlerFunc {
 			}
 			http.Redirect(w, r, "/mng", http.StatusFound)
 			return
+		}
+		if refreshed {
+			setMngSessionCookie(w, r, token, session.ExpiresAt)
 		}
 		if shouldGzipMngRequest(r) {
 			gzw := &mngGzipResponseWriter{ResponseWriter: w}

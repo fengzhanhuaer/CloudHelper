@@ -15,20 +15,20 @@ import (
 )
 
 const (
-	probeExitPacingInitial         = 16_000_000
+	probeExitPacingInitial         = 4_000_000
 	probeExitPacingMinimum         = 10_000 / 8 // 10 kbps in payload bytes per second.
 	probeExitPacingMaximum         = tcpwindow.BitsPerSecond / 8
 	probeExitPacingGrowth          = 100 * time.Millisecond
 	probeExitPacingRecoveryFloor   = 32 << 10 // Additive recovery floor below initial rate to avoid stalling at low kbps.
 	probeExitPacingBackoff         = 20 * time.Millisecond
-	probeExitWriteBlockedThreshold = 80 * time.Millisecond
-	probeExitPacingBatch           = 128 << 10
-	probeExitPacingQueueHigh       = 384
+	probeExitWriteBlockedThreshold = 40 * time.Millisecond
+	probeExitPacingBatch           = 64 << 10
+	probeExitPacingQueueHigh       = 64
 	probeExitPacingQueueLow        = probeExitPacingQueueHigh / 2
 	probeExitPacingDrainPoll       = 5 * time.Millisecond
 	probeExitPeerReportGap         = 150 * time.Millisecond
 	probeExitPeerReportTTL         = 450 * time.Millisecond
-	probeExitPeerBatch             = 32 << 10
+	probeExitPeerBatch             = 16 << 10
 	probeExitPeerRecovery          = 2 * time.Second
 	probeRelayPressureSampleGap    = 150 * time.Millisecond
 	probePeerPressureRequestID     = "tun-pressure-v1"

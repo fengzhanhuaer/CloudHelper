@@ -219,12 +219,15 @@ func mngSessionHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	session, _, err := currentMngSessionFromRequest(r)
+	session, token, refreshed, err := currentMngSessionWithRefresh(r, true)
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]interface{}{
 			"authenticated": false,
 		})
 		return
+	}
+	if refreshed {
+		setMngSessionCookie(w, r, token, session.ExpiresAt)
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"authenticated": true,

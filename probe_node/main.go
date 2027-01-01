@@ -1326,6 +1326,7 @@ func tuneProbeRouteUDPConn(conn *net.UDPConn) {
 	}
 	_ = conn.SetReadBuffer(probeRouteRelayUDPSocketBufferBytes)
 	_ = conn.SetWriteBuffer(probeRouteRelayUDPSocketBufferBytes)
+	_, _, _ = probeRouteUDPConnForceSocketBuffer(conn, probeRouteRelayUDPSocketBufferBytes, probeRouteRelayUDPSocketBufferBytes)
 }
 
 func (c *webSocketNetConn) Read(p []byte) (int, error) {
