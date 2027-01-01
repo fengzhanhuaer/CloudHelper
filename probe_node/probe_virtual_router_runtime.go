@@ -51,8 +51,8 @@ const (
 	probeVirtualRouterCarrierMaxCount                       = routewire.DirectCarrierSlots
 	probeVirtualRouterCarrierTXInitialFrames                = 8
 	probeVirtualRouterCarrierTXBufferFrames                 = 64
-	probeVirtualRouterCarrierFlowBindingTTL                 = 10 * time.Minute
-	probeVirtualRouterCarrierFlowBindingMax                 = 65536
+	probeVirtualRouterCarrierFlowBindingTTL                 = 5 * time.Minute
+	probeVirtualRouterCarrierFlowBindingMax                 = 8192
 	probeVirtualRouterRXDispatchDropLogPeriod               = time.Second
 )
 

@@ -13,10 +13,10 @@ import (
 
 const (
 	probeVRTrafficStatsFileName      = "virtual_router_traffic_stats.json"
-	probeVRTrafficStatsFlushInterval = 15 * time.Second
+	probeVRTrafficStatsFlushInterval = 60 * time.Second
 	probeVRTrafficStatsPruneInterval = 10 * time.Minute
-	probeVRTrafficStatsRetention     = 90 * 24 * time.Hour
-	probeVRTrafficStatsMaxDomains    = 81920
+	probeVRTrafficStatsRetention     = 30 * 24 * time.Hour
+	probeVRTrafficStatsMaxDomains    = 16384
 )
 
 type probeVRTrafficCounters struct {
