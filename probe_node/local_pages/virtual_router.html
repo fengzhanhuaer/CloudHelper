@@ -106,6 +106,9 @@
     button.warn {
       background: linear-gradient(135deg, #ff7b72, #d73a49);
     }
+    button[hidden] {
+      display: none;
+    }
     .msg { margin-top: 14px; min-height: 20px; font-size: 14px; color: var(--muted); }
     .msg.error { color: var(--danger); }
     .msg.success { color: var(--ok); }
@@ -525,8 +528,8 @@
         <h2>外部下载测速</h2>
         <p>单连接 Cloudflare 下载，最多 10 秒或 64 MiB。</p>
         <div class="toolbar"><div class="field"><label for="externalSpeedNode">测速路径</label><select id="externalSpeedNode"><option value="">直连</option></select></div><div class="field"><label for="externalSpeedProtocol">测速协议</label><select id="externalSpeedProtocol"><option value="http">HTTP</option><option value="https">HTTPS</option></select></div></div>
-        <div class="actions"><button id="externalSpeedStart">开始外部测速</button><button id="externalSpeedStop" class="secondary" disabled>停止</button></div>
-        <p id="externalSpeedResult" role="status" style="overflow-wrap:anywhere">尚未测速</p>
+        <div class="actions"><button id="externalSpeedStart">开始外部测速</button><button id="externalSpeedStop" class="secondary" disabled>停止</button><button id="externalSpeedCopy" type="button" class="secondary" hidden>复制结果</button></div>
+        <p id="externalSpeedResult" role="status" style="overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;cursor:text;">尚未测速</p>
       </section>
       <section class="card" style="margin-top:14px;">
         <h2>节点间下载测速</h2>
@@ -3210,7 +3213,7 @@
     });
     window.addEventListener('hashchange', () => switchTab(tabFromLocationHash(), false));
 
-    let externalSpeedTimer;
+    let externalSpeedTimer, externalSpeedCopyTimer;
     function renderExternalSpeed(payload) {
       const r=payload.result||{}, select=document.getElementById('externalSpeedNode'), previous=select.value;
       if(Array.isArray(payload.nodes)){select.replaceChildren(new Option('直连',''));payload.nodes.forEach(n=>select.add(new Option(n.display_name||('节点 '+n.node_id),n.node_id)));if([...select.options].some(o=>o.value===previous))select.value=previous;}
@@ -3218,13 +3221,26 @@
       document.getElementById('externalSpeedStop').disabled=!r.running;
       select.disabled=!!r.running;
       document.getElementById('externalSpeedProtocol').disabled=!!r.running;
-      document.getElementById('externalSpeedResult').textContent=(r.mode==='node'?'经节点 '+r.node_id:'直连')+' · '+(r.protocol||'https').toUpperCase()+' · '+(r.running?'测速中':r.cancelled?'已停止':r.ok?'已完成':r.error?'失败':'尚未测速')+(r.bytes?' · '+Number(r.mbps||0).toFixed(2)+' Mbps / '+Number(r.mb_per_second||0).toFixed(2)+' MB/s · '+(r.bytes/1048576).toFixed(2)+' MiB':'')+(r.path&&r.path.length?' · '+r.path.join(' → '):'')+(r.error?' · '+r.error:'');
+      const resultEl=document.getElementById('externalSpeedResult');
+      const nextText=(r.mode==='node'?'经节点 '+r.node_id:'直连')+' · '+(r.protocol||'https').toUpperCase()+' · '+(r.running?'测速中':r.cancelled?'已停止':r.ok?'已完成':r.error?'失败':'尚未测速')+(r.bytes?' · '+Number(r.mbps||0).toFixed(2)+' Mbps / '+Number(r.mb_per_second||0).toFixed(2)+' MB/s · '+(r.bytes/1048576).toFixed(2)+' MiB':'')+(r.path&&r.path.length?' · '+r.path.join(' → '):'')+(r.error?' · '+r.error:'');
+      const sel=window.getSelection&&window.getSelection();
+      const selectingResult=sel&&!sel.isCollapsed&&(resultEl.contains(sel.anchorNode)||resultEl.contains(sel.focusNode));
+      if(!selectingResult&&resultEl.textContent!==nextText)resultEl.textContent=nextText;
+      const copyBtn=document.getElementById('externalSpeedCopy');if(copyBtn)copyBtn.hidden=!r.bytes&&!r.error;
       clearTimeout(externalSpeedTimer);if(r.running)externalSpeedTimer=setTimeout(()=>externalSpeedRequest().catch(externalSpeedError),800);
+    }
+    function copyExternalSpeedResult(){
+      const text=(document.getElementById('externalSpeedResult').textContent||'').trim();if(!text)return;
+      const btn=document.getElementById('externalSpeedCopy');
+      const mark=()=>{if(!btn)return;clearTimeout(externalSpeedCopyTimer);btn.textContent='已复制';externalSpeedCopyTimer=setTimeout(()=>{btn.textContent='复制结果';},1500);};
+      const fallback=()=>{const ta=document.createElement('textarea');ta.value=text;ta.setAttribute('readonly','');ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.focus();ta.select();try{ta.setSelectionRange(0,text.length);}catch(_){}try{if(document.execCommand('copy'))mark();}catch(_){}document.body.removeChild(ta);};
+      if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(text).then(mark,fallback);}else{fallback();}
     }
     function externalSpeedError(e){document.getElementById('externalSpeedResult').textContent='测速状态读取失败：'+e.message;document.getElementById('externalSpeedStart').disabled=false;document.getElementById('externalSpeedStop').disabled=false;document.getElementById('externalSpeedNode').disabled=false;document.getElementById('externalSpeedProtocol').disabled=false;}
     async function externalSpeedRequest(action){const options=action?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,node_id:document.getElementById('externalSpeedNode').value,protocol:document.getElementById('externalSpeedProtocol').value})}:{};renderExternalSpeed(await requestJSON('/local/api/virtual_router/external_speed',options));}
     document.getElementById('externalSpeedStart').onclick=()=>externalSpeedRequest('start').catch(externalSpeedError);
     document.getElementById('externalSpeedStop').onclick=()=>externalSpeedRequest('stop').catch(externalSpeedError);
+    document.getElementById('externalSpeedCopy').onclick=copyExternalSpeedResult;
     externalSpeedRequest().catch(externalSpeedError);
     window.addEventListener('beforeunload',()=>clearTimeout(externalSpeedTimer));
 
