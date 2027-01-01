@@ -21,6 +21,7 @@ typedef struct {
     uint32_t send_window;size_t message_used;
     char endpoint[280];char *message;size_t message_cap;uint64_t ack_at,started;int direct;
     char *pending;size_t pending_len,pending_at;unsigned reset_epoch;int waiting_reset;
+    char *logs_reply;size_t logs_reply_len;
 } control;
 
 static uint32_t u32(const uint8_t *b){return ((uint32_t)b[0]<<24)|((uint32_t)b[1]<<16)|((uint32_t)b[2]<<8)|b[3];}
@@ -126,6 +127,24 @@ static int message(control *c)
             !strcmp(type,"route_probe_tasks")||!strcmp(type,"route_probe_test"))vr_monitor_submit(c->engine,m);
     else if(!strcmp(type,"virtual_router_buffers_reset")) {
         pthread_mutex_lock(&c->engine->mutex);c->reset_epoch=c->engine->telemetry_epoch+1;c->engine->buffers_reset=1;pthread_mutex_unlock(&c->engine->mutex);c->waiting_reset=1;
+    }
+    else if(!strcmp(type,"logs_get")) {
+        const char *req_id=vr_string(m,"request_id");
+        if(*req_id) {
+            int lines=json_object_get_int(vr_member(m,"lines"));
+            int since=json_object_get_int(vr_member(m,"since_minutes"));
+            const char *min_level=vr_string(m,"min_level");
+            json_object *res=vr_service_logs_result(c->engine->service,c->engine->config.node_id,req_id,lines,since,min_level);
+            if(res) {
+                const char *text=json_object_to_json_string_ext(res,JSON_C_TO_STRING_PLAIN);
+                size_t len=text?strlen(text):0;
+                if(len>0&&len<256*1024) {
+                    char *buf=malloc(len+2);
+                    if(buf){memcpy(buf,text,len);buf[len]='\n';buf[len+1]=0;free(c->logs_reply);c->logs_reply=buf;c->logs_reply_len=len+1;}
+                }
+                json_object_put(res);
+            }
+        }
     }
     else if(!strcmp(type,"upgrade")&&!strcmp(vr_string(m,"build_kind"),"asus_jffs")) {
         char err[256]="cannot start upgrade";
@@ -273,6 +292,7 @@ static void *control_worker(void *arg)
                 uint64_t now=vr_millis();
                 if(now-c->ack_at>65000)break;
                 if(c->waiting_reset){pthread_mutex_lock(&e->mutex);int done=e->telemetry_epoch>=c->reset_epoch;pthread_mutex_unlock(&e->mutex);if(done){c->waiting_reset=0;c->report=1;}}
+                if(!c->pending&&c->logs_reply){c->pending=c->logs_reply;c->pending_len=c->logs_reply_len;c->logs_reply=NULL;c->logs_reply_len=0;c->pending_at=0;}
                 if(!c->pending){c->pending=vr_monitor_take(e);if(c->pending){c->pending_len=strlen(c->pending);c->pending_at=0;}}
                 if(!c->pending&&!c->waiting_reset&&(c->report||now-sent>=20000)){if(report(c))break;sent=now;c->report=0;}
                 if(flush_report(c))break;
@@ -293,7 +313,7 @@ static void *control_worker(void *arg)
         if(c->ssl&&!stopped(e))vr_service_log(e->service,"controller","Control stream disconnected or handshake failed; retrying");
           pthread_mutex_lock(&e->mutex);int intentional=e->refresh;pthread_mutex_unlock(&e->mutex);
           if(c->started&&!stopped(e)&&!intentional)vr_controller_link_feedback(&e->config,c->direct,vr_millis()-c->started>=90000,vr_millis()-c->started>=90000?1000:3000);
-          SSL_free(c->ssl);if(c->fd>=0)close(c->fd);free(c->pending);free(c->message);free(c);
+          SSL_free(c->ssl);if(c->fd>=0)close(c->fd);free(c->pending);free(c->logs_reply);free(c->message);free(c);
         pthread_mutex_lock(&e->mutex);e->controller_connected=0;e->controller_endpoint[0]=0;e->controller_direct=0;int changed=e->refresh;pthread_mutex_unlock(&e->mutex);if(changed)break;
         for(int i=0;i<50&&!stopped(e);i++)poll(NULL,0,100);
     }

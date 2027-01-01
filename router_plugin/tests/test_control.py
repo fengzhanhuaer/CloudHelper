@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory(prefix='chvr-control-') as work:
     bundle = Path('/etc/ssl/certs/ca-certificates.crt')
     original_bundle = bundle.read_bytes()
     bundle.write_bytes(original_bundle + cert.read_bytes())
-    state = {'upgrades': 0, 'reports': 0, 'configs': 0, 'chunks': 0, 'public_reported': False, 'ping_tasks': 0, 'ping_tests': 0}
+    state = {'upgrades': 0, 'reports': 0, 'configs': 0, 'chunks': 0, 'public_reported': False, 'ping_tasks': 0, 'ping_tests': 0, 'logs_results': 0}
     fixture = root/'telemetry.json'
     fixture.write_bytes(subprocess.check_output(['bin/native/test-telemetry', '--json']))
     telemetry = json.loads(fixture.read_text())
@@ -87,6 +87,8 @@ with tempfile.TemporaryDirectory(prefix='chvr-control-') as work:
                          'count': 2, 'timeout_ms': 300, 'cycle_sec': 60}]})
                     self.send_control({'type': 'network_monitor_test', 'request_id': 'manual-ping',
                                        'targets': ['127.0.0.1', '::1'], 'count': 2, 'timeout_ms': 300})
+                    self.send_control({'type': 'logs_get', 'request_id': 'manual-logs',
+                                       'lines': 50, 'since_minutes': 0, 'min_level': 'normal'})
                     pending = b''
                     while True:
                         h = self.rfile.read(2)
@@ -107,6 +109,12 @@ with tempfile.TemporaryDirectory(prefix='chvr-control-') as work:
                             if b'\n' not in pending: continue
                             line, pending = pending.split(b'\n', 1)
                             report = json.loads(line)
+                            if report['type'] == 'logs_result':
+                                assert report['node_id'] == '7' and report['ok'] and report['request_id'] == 'manual-logs', report
+                                assert report['source'] == 'router_plugin' and isinstance(report.get('entries'), list) and report.get('content'), report
+                                state['logs_results'] += 1
+                                self.send_control({'type': 'ack'})
+                                continue
                             if report['type'] == 'network_monitor_result':
                                 assert report['node_id'] == '7' and report['ok'], report
                                 assert len(report['results']) == 2, report
@@ -164,6 +172,7 @@ with tempfile.TemporaryDirectory(prefix='chvr-control-') as work:
         assert state['chunks'] > state['reports'], state
         assert state['public_reported'], state
         assert state['ping_tasks'] == state['ping_tests'] == 1, state
+        assert state['logs_results'] == 1, state
         print('PASS: one control stream retained across real configuration sync and repeated reports')
     finally:
         server.shutdown()

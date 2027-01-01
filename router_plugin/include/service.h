@@ -40,6 +40,7 @@ int vr_service_ip_load(vr_service *s);
 int vr_service_ip_flush(vr_service *s,uint64_t now,int force);
 void vr_service_log(vr_service *s,const char *component,const char *message);
 json_object *vr_service_logs(vr_service *s);
+json_object *vr_service_logs_result(vr_service *s,const char *node_id,const char *request_id,int lines,int since_minutes,const char *min_level);
 void vr_service_status(vr_service *s,json_object *owned_status,unsigned generation);
 void vr_engine_run(vr_service *service,const vr_config *config,unsigned generation);
 int vr_service_run(const char *config_path,const char *socket_path,int cleanup);
