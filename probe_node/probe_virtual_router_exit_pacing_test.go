@@ -109,7 +109,7 @@ func TestProbeExitFlowsShareOneRateLimit(t *testing.T) {
 		t.Fatal("concurrent flows had independent burst allowances")
 	}
 	if pacer.AllowN(now.Add(time.Millisecond/2), probeExitPacingBatch) || !pacer.AllowN(now.Add(2*time.Millisecond), probeExitPacingBatch) {
-		t.Fatal("shared budget did not refill at 500 Mbps")
+		t.Fatal("shared budget did not refill at 1024 Mbps")
 	}
 }
 
@@ -272,5 +272,20 @@ func TestProbeTUNPressureOnlyAppliesToTheAuthenticatedNeighbor(t *testing.T) {
 	rt.recordPeerTUNPressure(now.Add(time.Millisecond), []string{"26", "27"})
 	if rt.peerTUNPressure.Load() != now.UnixNano() {
 		t.Fatal("duplicate rapid reports from the same peer took effect")
+	}
+}
+
+func TestProbeExitPacerRecoversPromptlyFromLowRate(t *testing.T) {
+	now := time.Unix(100, 0)
+	p := probeExitTCPPacer{bytesPerSecond: probeExitPacingMinimum, lastPeerReport: now.UnixNano(), nextGrowth: now.Add(probeExitPeerReportTTL)}
+	now = now.Add(probeExitPeerReportTTL)
+	// Within 1 second (10 growth ticks) of pressure clearing, the flow should recover
+	// well past the 10 kbps floor even during the peer-recovery window.
+	for range 10 {
+		p.update(now, false, true)
+		now = now.Add(probeExitPacingGrowth)
+	}
+	if p.bytesPerSecond < 256<<10 {
+		t.Fatalf("throttled flow recovered too slowly: %d B/s after 1s, want >= 256 KB/s", p.bytesPerSecond)
 	}
 }

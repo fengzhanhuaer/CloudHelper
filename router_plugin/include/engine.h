@@ -10,7 +10,7 @@
 #include <netinet/in.h>
 #include <poll.h>
 
-#define VR_TX_CAP (256u*1024u)
+#define VR_TX_CAP (512u*1024u)
 #define VR_TX_TOTAL_CAP (8u*1024u*1024u)
 #define VR_TX_REUSE_CAP (128u*1024u)
 #define VR_TX_TOTAL_CONTROL_RESERVE (256u*1024u)
@@ -19,7 +19,7 @@
 #define VR_TX_CONTROL_RESERVE (32u*1024u)
 #define VR_TX_CONTROL_CAP (96u*1024u)
 #define VR_TX_BULK_CAP (96u*1024u)
-#define VR_TX_WRITE_MAX (16u*1024u)
+#define VR_TX_WRITE_MAX (32u*1024u)
 #define VR_NAT_MAX 2048
 #define VR_TCP_MAX 256
 #define VR_TCP_POLL_MAX (1+VR_TCP_MAX*2)

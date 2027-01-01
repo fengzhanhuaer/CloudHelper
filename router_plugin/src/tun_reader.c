@@ -7,7 +7,7 @@
 #include <sys/eventfd.h>
 #include <unistd.h>
 
-enum { READER_CAPACITY = 256, READ_BATCH = 16, DRAIN_BATCH = 64,
+enum { READER_CAPACITY = 512, READ_BATCH = 32, DRAIN_BATCH = 64,
        PACKET_BYTES = 2048, DRAIN_BUDGET_MS = 4 };
 
 typedef struct {

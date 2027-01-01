@@ -43,7 +43,7 @@ const (
 	probeVirtualRouterFrameMaxControlBytes                        = 8096
 	probeVirtualRouterFrameMaxDataBytes                           = 65535
 	probeVirtualRouterFrameMaxBytes                               = probeVirtualRouterFrameEnvelopeHeaderSize + probeVirtualRouterFrameMaxControlBytes + probeVirtualRouterFrameMaxDataBytes
-	probeVirtualRouterFrameReadBufferBytes                        = 256 * 1024
+	probeVirtualRouterFrameReadBufferBytes                        = 512 * 1024
 	probeVirtualRouterFrameMainTypeIP                      uint16 = 1
 	probeVirtualRouterFrameMainTypePingPong                uint16 = 2
 	probeVirtualRouterFrameMainTypePathRTT                 uint16 = 3

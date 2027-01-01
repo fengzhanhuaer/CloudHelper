@@ -18,10 +18,10 @@ import (
 
 const (
 	probeLocalLinuxTUNPacketBufferSize       = 65535
-	probeLocalLinuxTUNInboundQueueFrames     = 2048
+	probeLocalLinuxTUNInboundQueueFrames     = 4096
 	probeLocalLinuxTUNInboundInitialFrames   = 128
 	probeLocalLinuxTUNInboundDispatchShards  = 8
-	probeLocalLinuxTUNOutboundQueueFrames    = 4096
+	probeLocalLinuxTUNOutboundQueueFrames    = 8192
 	probeLocalLinuxTUNOutboundInitialFrames  = 256
 	probeLocalLinuxTUNWriteTimeout           = probeVirtualRouterQueueBackpressureWait
 	probeLocalLinuxTUNWritePollTimeoutMS     = 50

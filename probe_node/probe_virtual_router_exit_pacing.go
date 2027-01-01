@@ -15,21 +15,23 @@ import (
 )
 
 const (
-	probeExitPacingInitial      = 4_000_000
-	probeExitPacingMinimum      = 10_000 / 8 // 10 kbps in payload bytes per second.
-	probeExitPacingMaximum      = tcpwindow.BitsPerSecond / 8
-	probeExitPacingGrowth       = 100 * time.Millisecond
-	probeExitPacingBackoff      = 20 * time.Millisecond
-	probeExitPacingBatch        = 64 << 10
-	probeExitPacingQueueHigh    = 64
-	probeExitPacingQueueLow     = probeExitPacingQueueHigh / 2
-	probeExitPacingDrainPoll    = 5 * time.Millisecond
-	probeExitPeerReportGap      = 150 * time.Millisecond
-	probeExitPeerReportTTL      = 450 * time.Millisecond
-	probeExitPeerBatch          = 16 << 10
-	probeExitPeerRecovery       = 2 * time.Second
-	probeRelayPressureSampleGap = 150 * time.Millisecond
-	probePeerPressureRequestID  = "tun-pressure-v1"
+	probeExitPacingInitial         = 16_000_000
+	probeExitPacingMinimum         = 10_000 / 8 // 10 kbps in payload bytes per second.
+	probeExitPacingMaximum         = tcpwindow.BitsPerSecond / 8
+	probeExitPacingGrowth          = 100 * time.Millisecond
+	probeExitPacingRecoveryFloor   = 32 << 10 // Additive recovery floor below initial rate to avoid stalling at low kbps.
+	probeExitPacingBackoff         = 20 * time.Millisecond
+	probeExitWriteBlockedThreshold = 80 * time.Millisecond
+	probeExitPacingBatch           = 128 << 10
+	probeExitPacingQueueHigh       = 384
+	probeExitPacingQueueLow        = probeExitPacingQueueHigh / 2
+	probeExitPacingDrainPoll       = 5 * time.Millisecond
+	probeExitPeerReportGap         = 150 * time.Millisecond
+	probeExitPeerReportTTL         = 450 * time.Millisecond
+	probeExitPeerBatch             = 32 << 10
+	probeExitPeerRecovery          = 2 * time.Second
+	probeRelayPressureSampleGap    = 150 * time.Millisecond
+	probePeerPressureRequestID     = "tun-pressure-v1"
 )
 
 var probeExitNodeLimiter = newProbeExitNodeLimiter()
@@ -130,6 +132,9 @@ func (p *probeExitTCPPacer) update(now time.Time, pressured, busy bool) {
 		p.bytesPerSecond = probeExitPacingInitial
 		p.nextGrowth = now.Add(probeExitPacingGrowth)
 	}
+	if p.nextGrowth.IsZero() {
+		p.nextGrowth = now.Add(probeExitPacingGrowth)
+	}
 	if pressured {
 		if !now.Before(p.nextBackoff) {
 			p.bytesPerSecond = max(probeExitPacingMinimum, p.bytesPerSecond*3/4)
@@ -143,7 +148,12 @@ func (p *probeExitTCPPacer) update(now time.Time, pressured, busy bool) {
 		if p.lastPeerReport > 0 && now.UnixNano()-p.lastPeerReport < int64(probeExitPeerRecovery) {
 			growth = p.bytesPerSecond / 8
 		}
-		p.bytesPerSecond = min(probeExitPacingMaximum, p.bytesPerSecond+growth)
+		if p.bytesPerSecond < probeExitPacingInitial {
+			growth = max(growth, probeExitPacingRecoveryFloor)
+			p.bytesPerSecond = min(probeExitPacingInitial, p.bytesPerSecond+growth)
+		} else {
+			p.bytesPerSecond = min(probeExitPacingMaximum, p.bytesPerSecond+growth)
+		}
 		p.nextGrowth = now.Add(probeExitPacingGrowth)
 	}
 }
@@ -200,12 +210,13 @@ func (c *probeExitPacedConn) Write(data []byte) (int, error) {
 		pressure := c.outputQueueAbove(probeExitPacingQueueHigh - 1)
 		delay := c.pacer.wait(now)
 		busy := delay > 0 || len(data) >= 16<<10
+		growBusy := busy || (c.pacer.bytesPerSecond > 0 && c.pacer.bytesPerSecond < probeExitPacingInitial)
 		lastPeerReport := c.pacer.lastPeerReport
 		peerPressure := c.peer != nil && busy && c.pacer.applyPeerPressure(now, c.peer.peerTUNPressure.Load())
 		if c.pacer.lastPeerReport != lastPeerReport {
 			c.netstack.peerPressureApplied.Add(1)
 		}
-		c.pacer.update(now, pressure || c.writeBlocked, busy && !peerPressure)
+		c.pacer.update(now, pressure || c.writeBlocked, growBusy && !peerPressure)
 		if err := c.wait(delay); err != nil {
 			return written, err
 		}
@@ -238,7 +249,7 @@ func (c *probeExitPacedConn) Write(data []byte) (int, error) {
 		}
 		started := time.Now()
 		n, err := c.Conn.Write(data[:batch])
-		c.writeBlocked = time.Since(started) > probeExitPacingBackoff
+		c.writeBlocked = time.Since(started) > probeExitWriteBlockedThreshold
 		c.pacer.recordSend(started, n)
 		written += n
 		if err != nil {

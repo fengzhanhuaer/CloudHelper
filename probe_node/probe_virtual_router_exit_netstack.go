@@ -29,18 +29,18 @@ import (
 
 const (
 	probeVirtualRouterExitNetstackNICID        = tcpip.NICID(1)
-	probeVirtualRouterExitNetstackQueueSize    = 1024
+	probeVirtualRouterExitNetstackQueueSize    = 2048
 	probeVirtualRouterExitNetstackMTU          = 1500
-	probeVirtualRouterExitNetstackTCPWindow    = 1 << 20
+	probeVirtualRouterExitNetstackTCPWindow    = 4 << 20
 	probeVirtualRouterExitNetstackTCPInflight  = 512
 	probeVirtualRouterExitNetstackOutputShards = 8
 	// Each TCP flow stays on one shard, so capacity must absorb a slow carrier
 	// write while preserving per-flow packet order.
-	probeVirtualRouterExitNetstackOutputShardQueuePackets   = 512
-	probeVirtualRouterExitNetstackOutputShardInitialPackets = 32
+	probeVirtualRouterExitNetstackOutputShardQueuePackets   = 1024
+	probeVirtualRouterExitNetstackOutputShardInitialPackets = 64
 	probeVirtualRouterExitNetstackTCPBufferDefault          = tcpwindow.InitialBuffer
 	probeVirtualRouterExitNetstackTCPBufferMax              = tcpwindow.MaxBuffer
-	probeVirtualRouterExitTCPRelayCopyBufferBytes           = 64 << 10
+	probeVirtualRouterExitTCPRelayCopyBufferBytes           = 128 << 10
 	probeVirtualRouterExitDialTimeout                       = 12 * time.Second
 	probeVirtualRouterExitUDPIdleTimeout                    = 90 * time.Second
 	probeVirtualRouterExitICMPTimeout                       = 5 * time.Second

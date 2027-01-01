@@ -34,23 +34,23 @@ const (
 	probeVirtualRouterRuntimeRole          = "virtual_router"
 	// Keep several high-latency carrier batches in memory so transient relay
 	// stalls apply bounded backpressure instead of dropping IP frames at once.
-	probeVirtualRouterFrameLinkTXBufferFrames               = 512
-	probeVirtualRouterFrameLinkTXInitialFrames              = 32
+	probeVirtualRouterFrameLinkTXBufferFrames               = 1024
+	probeVirtualRouterFrameLinkTXInitialFrames              = 64
 	probeVirtualRouterFrameLinkTXControlBufferFrames        = 32
 	probeVirtualRouterFrameLinkTXControlInitialFrames       = 8
-	probeVirtualRouterFrameLinkTXBulkBufferFrames           = 128
-	probeVirtualRouterFrameLinkTXBulkInitialFrames          = 16
+	probeVirtualRouterFrameLinkTXBulkBufferFrames           = 256
+	probeVirtualRouterFrameLinkTXBulkInitialFrames          = 32
 	probeVirtualRouterFrameLinkTXBusinessQuantum            = 8
-	probeVirtualRouterFrameLinkTXBatchBytes                 = 256 * 1024
+	probeVirtualRouterFrameLinkTXBatchBytes                 = 512 * 1024
 	probeVirtualRouterFrameLinkTXCoalesceWindow             = 200 * time.Microsecond
-	probeVirtualRouterFrameLinkRXBufferFrames               = 4096
+	probeVirtualRouterFrameLinkRXBufferFrames               = 8192
 	probeVirtualRouterFrameLinkRXInitialFrames              = 256
 	probeVirtualRouterFrameLinkRXDispatchShards             = 8
-	probeVirtualRouterFrameLinkRXDispatchShardBufferFrames  = 1024
+	probeVirtualRouterFrameLinkRXDispatchShardBufferFrames  = 2048
 	probeVirtualRouterFrameLinkRXDispatchShardInitialFrames = 64
 	probeVirtualRouterCarrierMaxCount                       = routewire.DirectCarrierSlots
-	probeVirtualRouterCarrierTXInitialFrames                = 8
-	probeVirtualRouterCarrierTXBufferFrames                 = 64
+	probeVirtualRouterCarrierTXInitialFrames                = 32
+	probeVirtualRouterCarrierTXBufferFrames                 = 1024
 	probeVirtualRouterCarrierFlowBindingTTL                 = 10 * time.Minute
 	probeVirtualRouterCarrierFlowBindingMax                 = 65536
 	probeVirtualRouterRXDispatchDropLogPeriod               = time.Second

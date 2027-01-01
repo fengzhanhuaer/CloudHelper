@@ -3,8 +3,8 @@ package main
 import "sync"
 
 const (
-	probeVirtualRouterCarrierPayloadLimit   = 16 << 20
-	probeVirtualRouterCarrierControlReserve = 256 << 10
+	probeVirtualRouterCarrierPayloadLimit   = 48 << 20
+	probeVirtualRouterCarrierControlReserve = 512 << 10
 )
 
 var probeVirtualRouterCarrierBudget = probeQueueByteBudget{

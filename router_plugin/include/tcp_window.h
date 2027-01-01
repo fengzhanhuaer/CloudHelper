@@ -12,7 +12,7 @@
    window and scheduling variation, with the same small initial budget. */
 enum { VR_TCP_FLIGHT_BYTES = 200000 / 8 * 300,
        VR_TCP_TARGET_WINDOW = VR_TCP_FLIGHT_BYTES * 4 / 3,
-       VR_TCP_START_WINDOW = 256 * 1024, VR_TCP_MIN_SHARE = 16 * 1024 };
+       VR_TCP_START_WINDOW = 512 * 1024, VR_TCP_MIN_SHARE = 16 * 1024 };
 
 typedef struct {
     uint64_t bytes, low_since, active_until;

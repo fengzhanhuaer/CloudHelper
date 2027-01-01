@@ -18,7 +18,7 @@ func TestStackBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	send, recv := tcp.GetTCPSendBufferLimits(s), tcp.GetTCPReceiveBufferLimits(s)
-	if send.Default != InitialBuffer || recv.Default != InitialBuffer || send.Max != 37_500_000 || recv.Max != send.Max {
+	if send.Default != InitialBuffer || recv.Default != InitialBuffer || send.Max != MaxBuffer || recv.Max != send.Max {
 		t.Fatalf("unexpected stack limits: send %+v, receive %+v", send, recv)
 	}
 }

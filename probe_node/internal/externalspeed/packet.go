@@ -55,7 +55,17 @@ func NewPacketConnWithPort(ctx context.Context, local, remote string, remotePort
 		s.Destroy()
 		return nil, err
 	}
-	link := channel.New(256, 1400, "")
+	noDelay := tcpip.TCPDelayEnabled(false)
+	if err := s.SetTransportProtocolOption(tcp.ProtocolNumber, &noDelay); err != nil {
+		s.Destroy()
+		return nil, errors.New(err.String())
+	}
+	sack := tcpip.TCPSACKEnabled(true)
+	if err := s.SetTransportProtocolOption(tcp.ProtocolNumber, &sack); err != nil {
+		s.Destroy()
+		return nil, errors.New(err.String())
+	}
+	link := channel.New(1024, 1400, "")
 	if err := s.CreateNIC(1, link); err != nil {
 		s.Destroy()
 		return nil, errors.New(err.String())
