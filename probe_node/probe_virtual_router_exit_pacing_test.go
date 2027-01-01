@@ -289,3 +289,40 @@ func TestProbeExitPacerRecoversPromptlyFromLowRate(t *testing.T) {
 		t.Fatalf("throttled flow recovered too slowly: %d B/s after 1s, want >= 256 KB/s", p.bytesPerSecond)
 	}
 }
+
+func TestProbeExitPacedConnDoesNotCollapseOnHighRTTWriteWait(t *testing.T) {
+	a, b := net.Pipe()
+	defer b.Close()
+	link := channel.New(16, 1500, "")
+	defer link.Close()
+	q := newProbeAdaptiveQueue[probeVirtualRouterExitNetstackOutputPacket](probeAdaptiveQueueOptions{
+		InitialCapacity: probeExitPacingQueueHigh, MaxCapacity: probeExitPacingQueueHigh,
+	})
+	c := &probeExitPacedConn{
+		Conn:     a,
+		netstack: &probeVirtualRouterExitNetstack{linkEP: link},
+		shard:    q,
+		closed:   make(chan struct{}),
+	}
+	defer c.Close()
+
+	done := make(chan error, 1)
+	go func() {
+		payload := make([]byte, probeExitPacingBatch*2)
+		_, err := c.Write(payload)
+		done <- err
+	}()
+	// Delay draining the first chunk past probeExitWriteBlockedThreshold to
+	// simulate normal high-RTT TCP ACK wait while the output queue stays empty.
+	time.Sleep(probeExitWriteBlockedThreshold + 20*time.Millisecond)
+	buf := make([]byte, probeExitPacingBatch*2)
+	if _, err := io.ReadFull(b, buf); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if c.pacer.bytesPerSecond < probeExitPacingInitial {
+		t.Fatalf("high-RTT TCP write wait slashed pacer to %d B/s, want >= %d B/s", c.pacer.bytesPerSecond, probeExitPacingInitial)
+	}
+}

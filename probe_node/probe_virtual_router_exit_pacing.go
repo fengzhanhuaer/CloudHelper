@@ -216,7 +216,10 @@ func (c *probeExitPacedConn) Write(data []byte) (int, error) {
 		if c.pacer.lastPeerReport != lastPeerReport {
 			c.netstack.peerPressureApplied.Add(1)
 		}
-		c.pacer.update(now, pressure || c.writeBlocked, growBusy && !peerPressure)
+		// Normal gVisor TCP flow-control waits (c.writeBlocked) happen on every
+		// high-RTT link once one BDP is in flight; hold the current pacing rate
+		// instead of slashing it when the exit output queue is not congested.
+		c.pacer.update(now, pressure, growBusy && !peerPressure && !c.writeBlocked)
 		if err := c.wait(delay); err != nil {
 			return written, err
 		}
