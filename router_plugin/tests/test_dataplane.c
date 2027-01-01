@@ -159,21 +159,21 @@ static void test_tun_drain(void)
     ack[33] = 0x10;
     tcp_checksums(ack);
     assert(!vr_packet_rewrite(ack,sizeof(ack),inet_addr("198.18.0.7"),inet_addr("198.18.0.8"),40001,443));
-    for (unsigned i = 0; i < 20; i++) {
+    for (unsigned i = 0; i < 36; i++) {
         ack[5] = (uint8_t)i;
         tcp_checksums(ack);
         assert(write(pair[1], ack, sizeof(ack)) == sizeof(ack));
     }
     drain_clock = 100;
     vr_tun_drain(e);
-    assert(drain_forwarded == 16);
+    assert(drain_forwarded == 32);
     packet_cost_ms = 2;
     vr_tun_drain(e);
-    assert(drain_forwarded == 18);
+    assert(drain_forwarded == 34);
     packet_cost_ms = 0;
     vr_tun_drain(e);
     vr_tun_drain(e);
-    assert(drain_forwarded == 20);
+    assert(drain_forwarded == 36);
     drain_clock = 0;
     close(pair[0]);close(pair[1]);close(pipe_fds[0]);close(pipe_fds[1]);
     json_object_put(e->policy);pthread_mutex_destroy(&e->mutex);free(e);
