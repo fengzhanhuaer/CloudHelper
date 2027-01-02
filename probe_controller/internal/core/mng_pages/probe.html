@@ -640,7 +640,7 @@
     }
 
     function normalizeVersion(value) {
-      return String(value || '').trim().toLowerCase().replace(/^v/, '');
+      return String(value || '').trim().toLowerCase().replace(/^v/, '').replace(/\s*\([^)]*\)\s*$/, '').trim();
     }
 
     function renderProbeVersion(version, online) {

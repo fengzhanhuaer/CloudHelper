@@ -27,6 +27,7 @@ const (
 	probeExitPacingQueueHigh       = 256
 	probeExitPacingQueueLow        = probeExitPacingQueueHigh / 2
 	probeExitPacingDrainPoll       = 5 * time.Millisecond
+	probeExitPacingDrainTimeout    = probeVirtualRouterFrameWriteTimeout
 	probeExitPeerReportGap         = 150 * time.Millisecond
 	probeExitPeerReportTTL         = 450 * time.Millisecond
 	probeExitPeerBatch             = 32 << 10
@@ -182,6 +183,7 @@ type probeExitPacedConn struct {
 	pacer        probeExitTCPPacer
 	timer        *time.Timer
 	writeBlocked bool
+	drainTimeout time.Duration
 }
 
 func (n *probeVirtualRouterExitNetstack) paceTCPReply(conn net.Conn, ep tcpip.Endpoint, id stack.TransportEndpointID) net.Conn {
@@ -231,7 +233,11 @@ func (c *probeExitPacedConn) Write(data []byte) (int, error) {
 			if c.outputQueueAbove(probeExitPacingQueueLow) {
 				c.netstack.outputPacingPauses.Add(1)
 			}
-			deadline := time.Now().Add(probeVirtualRouterQueueBackpressureWait)
+			drainTimeout := c.drainTimeout
+			if drainTimeout <= 0 {
+				drainTimeout = probeExitPacingDrainTimeout
+			}
+			deadline := time.Now().Add(drainTimeout)
 			for c.outputQueueAbove(probeExitPacingQueueLow) {
 				remaining := time.Until(deadline)
 				if remaining <= 0 {

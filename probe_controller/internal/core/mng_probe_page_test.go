@@ -103,3 +103,12 @@ func TestProbePageSupportsKindReinstallAndStreamingShell(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeVersionStripsAndroidBuildCode(t *testing.T) {
+	if got, want := normalizeVersion("v0.4.228 (4228)"), normalizeVersion("v0.4.228"); got != want {
+		t.Fatalf("normalizeVersion mismatch: got=%q want=%q", got, want)
+	}
+	if !strings.Contains(mngProbePageHTML, `.replace(/\s*\([^)]*\)\s*$/, '')`) {
+		t.Fatal("probe page normalizeVersion does not strip parenthesized build code")
+	}
+}

@@ -424,3 +424,32 @@ func TestProbeVirtualRouterIPv4HasTransportPort(t *testing.T) {
 		t.Fatal("ICMP packet treated as TCP/UDP transport")
 	}
 }
+
+func TestProbeExitPacedConnDrainTimeoutMatchesCarrierBudget(t *testing.T) {
+	if probeExitPacingDrainTimeout < probeVirtualRouterFrameWriteTimeout {
+		t.Fatalf("drain timeout=%s, want >= %s so slow mobile/QUIC links do not abort mid-download", probeExitPacingDrainTimeout, probeVirtualRouterFrameWriteTimeout)
+	}
+	endpoint := channel.New(1, 1500, "")
+	defer endpoint.Close()
+	q := newProbeAdaptiveQueue[probeVirtualRouterExitNetstackOutputPacket](probeAdaptiveQueueOptions{
+		InitialCapacity: probeExitPacingQueueHigh, MaxCapacity: probeExitPacingQueueHigh,
+	})
+	for q.Len() < probeExitPacingQueueHigh {
+		if !q.TryPush(probeVirtualRouterExitNetstackOutputPacket{payload: []byte{1}}) {
+			t.Fatal("failed to fill output shard")
+		}
+	}
+	a, b := net.Pipe()
+	defer b.Close()
+	c := &probeExitPacedConn{
+		Conn:         a,
+		netstack:     &probeVirtualRouterExitNetstack{linkEP: endpoint, doneCh: make(chan struct{})},
+		shard:        q,
+		closed:       make(chan struct{}),
+		drainTimeout: 30 * time.Millisecond,
+	}
+	defer c.Close()
+	if _, err := c.Write([]byte{1}); err != errProbeAdaptiveQueueFull {
+		t.Fatalf("stuck queue write err=%v, want %v", err, errProbeAdaptiveQueueFull)
+	}
+}

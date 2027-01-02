@@ -354,6 +354,9 @@ func releaseRepo() string {
 func normalizeVersion(v string) string {
 	v = strings.TrimSpace(strings.ToLower(v))
 	v = strings.TrimPrefix(v, "v")
+	if idx := strings.LastIndex(v, "("); idx >= 0 && strings.HasSuffix(v, ")") {
+		v = strings.TrimSpace(v[:idx])
+	}
 	return v
 }
 

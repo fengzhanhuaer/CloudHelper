@@ -1175,16 +1175,24 @@ func relayProbeVirtualRouterExitTCPConnsWithDomain(inbound net.Conn, outbound ne
 	}()
 	// io.CopyBuffer returns nil on EOF. Any error requires a full close to
 	// interrupt the other direction, which may still be blocked on a read.
-	if <-done != nil {
+	logRelayErr := func(err error) {
+		if err == nil || isProbeVirtualRouterClosedLinkError(err) {
+			return
+		}
+		remote := ""
+		if outbound != nil && outbound.RemoteAddr() != nil {
+			remote = outbound.RemoteAddr().String()
+		}
+		log.Printf("probe virtual router fake ip tcp relay closed with error: target=%s remote=%s err=%v", strings.TrimSpace(fakeDomain), remote, err)
+	}
+	if firstErr := <-done; firstErr != nil {
+		logRelayErr(firstErr)
 		_ = inbound.Close()
 		_ = outbound.Close()
 		<-done
 		return
 	}
-	secondErr := <-done
-	if secondErr != nil && !isProbeVirtualRouterClosedLinkError(secondErr) {
-		log.Printf("probe virtual router fake ip tcp relay closed with error: err=%v", secondErr)
-	}
+	logRelayErr(<-done)
 }
 
 func pipeProbeVirtualRouterExitConnHalf(dst net.Conn, src net.Conn, counter *atomic.Uint64) error {
