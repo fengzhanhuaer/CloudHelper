@@ -7,7 +7,7 @@
 #include <sys/eventfd.h>
 #include <unistd.h>
 
-enum { READER_CAPACITY = 256, READ_BATCH = 16, DRAIN_BATCH = 64,
+enum { READER_CAPACITY = 512, READ_BATCH = 16, THREAD_READ_BATCH = 32, DRAIN_BATCH = 64,
        PACKET_BYTES = 2048, DRAIN_BUDGET_MS = 4 };
 
 typedef struct {
@@ -60,7 +60,7 @@ static void *tun_reader_main(void *arg)
         /* Only the reader fills free slots. The engine cannot see them until
            publication, and it only releases occupied slots after forwarding. */
         size_t count=0;
-        while(count<available&&count<READ_BATCH) {
+        while(count<available&&count<THREAD_READ_BATCH) {
             tun_read_packet *packet=&reader->packets[(tail+count)%READER_CAPACITY];
             ssize_t n=read(reader->fd,packet->bytes,sizeof(packet->bytes));
             if(n<0&&errno==EINTR)continue;

@@ -373,3 +373,54 @@ func TestSelectCarrierForFramePrefersLessBackloggedSlot(t *testing.T) {
 		t.Fatalf("chosen slot=%d, want 1 (less backlogged)", chosen.slot)
 	}
 }
+
+func TestProbeExitPacedConnBackpressuresOnPeerFrameLinkTX(t *testing.T) {
+	endpoint := channel.New(16, 1500, "")
+	defer endpoint.Close()
+	peerLink := newProbeVirtualRouterFrameLink("test-peer-tx-bp", nil, nil, nil)
+	defer stopProbeVirtualRouterFrameLink(peerLink)
+	rt := &probeVirtualRouterRuntime{}
+	rt.activeFrameLink.Store(peerLink)
+	a, b := net.Pipe()
+	defer b.Close()
+	q := newProbeAdaptiveQueue[probeVirtualRouterExitNetstackOutputPacket](probeAdaptiveQueueOptions{
+		InitialCapacity: probeExitPacingQueueHigh, MaxCapacity: probeExitPacingQueueHigh,
+	})
+	c := &probeExitPacedConn{
+		Conn:     a,
+		netstack: &probeVirtualRouterExitNetstack{linkEP: endpoint, doneCh: make(chan struct{})},
+		shard:    q,
+		peer:     rt,
+		closed:   make(chan struct{}),
+	}
+	defer c.Close()
+	for i := 0; i < probeExitPacingQueueHigh; i++ {
+		if !peerLink.tx.TryPush(probeVirtualRouterFrame{MainType: probeVirtualRouterFrameMainTypeIP, Data: []byte{1}}) {
+			t.Fatalf("failed to push frame %d into peerLink.tx", i)
+		}
+	}
+	if !c.outputQueueAbove(probeExitPacingQueueHigh - 1) {
+		t.Fatal("outputQueueAbove did not detect peer frameLink.tx backlog")
+	}
+	peerLink.tx.Drain(nil)
+	if c.outputQueueAbove(probeExitPacingQueueLow) {
+		t.Fatal("outputQueueAbove stayed true after peer frameLink.tx drained")
+	}
+}
+
+func TestProbeVirtualRouterIPv4HasTransportPort(t *testing.T) {
+	tcpPkt := buildProbeVirtualRouterTestTCPPacket(t, "198.18.0.7", "198.18.4.52", 45123, 443)
+	if !probeVirtualRouterIPv4HasTransportPort(tcpPkt) {
+		t.Fatal("valid TCP packet rejected")
+	}
+	zeroPort := append([]byte(nil), tcpPkt...)
+	zeroPort[22], zeroPort[23] = 0, 0
+	if probeVirtualRouterIPv4HasTransportPort(zeroPort) {
+		t.Fatal("zero destination port accepted")
+	}
+	icmp := make([]byte, 28)
+	icmp[0], icmp[9] = 0x45, 1
+	if probeVirtualRouterIPv4HasTransportPort(icmp) {
+		t.Fatal("ICMP packet treated as TCP/UDP transport")
+	}
+}

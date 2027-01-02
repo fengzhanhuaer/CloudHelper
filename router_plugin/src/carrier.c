@@ -394,8 +394,16 @@ static vr_link *carrier_select_for_user(vr_engine *e,const char *peer,const vr_f
     vr_link *active[VR_CARRIER_SLOTS];size_t count=0;
     for(size_t i=0;i<e->link_count;i++)if(vr_link_live(&e->links[i])&&!strcmp(best->route,e->links[i].route)&&owner_matches(&e->links[i],user)&&count<VR_CARRIER_SLOTS)active[count++]=&e->links[i];
     if(!flow)return active[0];
-    vr_link *base=best-best->slot,*chosen=active[0];
-    for(size_t i=0;i<count;i++)if((unsigned)active[i]->slot==base->next_flow_slot){chosen=active[i];break;}
+    vr_link *base=best-best->slot,*chosen=NULL;
+    for(unsigned offset=0;offset<VR_CARRIER_SLOTS;offset++) {
+        unsigned slot=(base->next_flow_slot+offset)%VR_CARRIER_SLOTS;
+        for(size_t i=0;i<count;i++) {
+            if((unsigned)active[i]->slot!=slot)continue;
+            if(!chosen||active[i]->used<chosen->used)chosen=active[i];
+            break;
+        }
+    }
+    if(!chosen)chosen=active[0];
     base->next_flow_slot=((unsigned)chosen->slot+1)%VR_CARRIER_SLOTS;
     oldest->count=0;oldest->hash=hash;oldest->link=(int)(chosen-e->links);
     oldest->session=chosen->session;oldest->used=vr_millis();return chosen;

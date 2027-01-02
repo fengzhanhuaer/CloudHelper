@@ -90,7 +90,7 @@ func (p *meterPool) limits() (initialLimit, maxLimit, minFloor int) {
 var (
 	endpointMeters = meterPool{maxPayload: endpointMaxPayload, initialPayload: endpointInitialPayload}
 	carrierMeters  = meterPool{minShare: carrierMinimumShare}
-	egressMeters   = meterPool{}
+	egressMeters   = meterPool{maxPayload: endpointMaxPayload, initialPayload: endpointInitialPayload}
 )
 
 func newMeter(pool *meterPool, set func(bool, int)) *meter {

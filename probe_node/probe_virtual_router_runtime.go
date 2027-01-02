@@ -89,6 +89,7 @@ type probeVirtualRouterRuntime struct {
 	relayListenAddr string
 	relay           *probeVirtualRouterRelayServer
 	frameLink       *probeVirtualRouterFrameLink
+	activeFrameLink atomic.Pointer[probeVirtualRouterFrameLink]
 	stopCh          chan struct{}
 	bridgeWakeCh    chan struct{}
 	seqMu           sync.Mutex
@@ -564,6 +565,7 @@ func ensureProbeVirtualRouterRuntimeFrameLink(rt *probeVirtualRouterRuntime) (*p
 		} else {
 			existing.runtime = rt
 			rt.frameLink = existing
+			rt.activeFrameLink.Store(existing)
 			probeVirtualRouterFrameLinkState.mu.Unlock()
 			existing.Start()
 			return existing, nil
@@ -572,6 +574,7 @@ func ensureProbeVirtualRouterRuntimeFrameLink(rt *probeVirtualRouterRuntime) (*p
 	link := newProbeVirtualRouterFrameLink(key, rt, nil, nil)
 	probeVirtualRouterFrameLinkState.links[key] = link
 	rt.frameLink = link
+	rt.activeFrameLink.Store(link)
 	probeVirtualRouterFrameLinkState.mu.Unlock()
 	if stale != nil {
 		stopProbeVirtualRouterFrameLink(stale)

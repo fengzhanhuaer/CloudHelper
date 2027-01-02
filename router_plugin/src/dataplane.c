@@ -266,14 +266,20 @@ static void incoming_impl(vr_engine *e,const vr_frame *frame,char path[VR_PATH_M
     uint8_t b[1500];memcpy(b,frame->data,frame->data_len);vr_packet p;if(vr_packet_parse(b,frame->data_len,&p))return;
     vr_nat *reverse=nat_reverse(e,&p);
     if(reverse&&reverse->entry) {
-        vr_mapping m;char fake[16];struct in_addr addr={p.src};inet_ntop(AF_INET,&addr,fake,sizeof(fake));
-        char source[129];int pinned=reverse->original.protocol==6&&*reverse->target;
+        int pinned=reverse->original.protocol==6&&*reverse->target;
         int allowed=pinned&&!strcmp(reverse->target,path[0]);
-        if(!pinned)allowed=!node_for_ip(e,p.src,source)&&!strcmp(source,path[0]);
-        if(!pinned&&!allowed&&fake_ip(e,fake)){
-            if(packet_mapping(e,fake,&m)){resolve_later(e,fake,b,frame->data_len,path,count);return;}
-            vr_decision choice=vr_mapping_decision(e,&m);allowed=choice.action==VR_PROXY&&!strcmp(choice.exit_node,path[0]);}
-        if(!pinned&&!allowed){vr_decision d=vr_local_exit(&e->config,vr_policy_match(e->policy,"",fake));allowed=d.action==VR_PROXY && !strcmp(d.exit_node,path[0]);}
+        if(!pinned) {
+            char source[129];
+            allowed=!node_for_ip(e,p.src,source)&&!strcmp(source,path[0]);
+            if(!allowed) {
+                vr_mapping m;char fake[16];struct in_addr addr={p.src};inet_ntop(AF_INET,&addr,fake,sizeof(fake));
+                if(fake_ip(e,fake)) {
+                    if(packet_mapping(e,fake,&m)){resolve_later(e,fake,b,frame->data_len,path,count);return;}
+                    vr_decision choice=vr_mapping_decision(e,&m);allowed=choice.action==VR_PROXY&&!strcmp(choice.exit_node,path[0]);
+                }
+                if(!allowed){vr_decision d=vr_local_exit(&e->config,vr_policy_match(e->policy,"",fake));allowed=d.action==VR_PROXY && !strcmp(d.exit_node,path[0]);}
+            }
+        }
         if(!allowed)return;
         vr_packet *o=&reverse->original;
         if(!vr_packet_rewrite_parsed(b,frame->data_len,&p,o->dst,o->src,o->dport,o->sport)) {

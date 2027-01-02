@@ -151,6 +151,8 @@ var probeVirtualRouterRouteCacheState = struct {
 	routes map[string][]string
 }{routes: make(map[string][]string)}
 
+var probeVirtualRouterRouteGeneration atomic.Uint64
+
 var probeVirtualRouterNonDirectPathGuardState = struct {
 	mu          sync.Mutex
 	stopCh      chan struct{}
@@ -922,6 +924,7 @@ func applyProbeVirtualRouterConfigForNode(config probeVirtualRouterConfig, nodeI
 	probeVirtualRouterState.rulesByID = index.rulesByID
 	probeVirtualRouterState.localIP = index.nodeToIP[effectiveNodeID]
 	probeVirtualRouterState.topologySignature = signature
+	probeVirtualRouterRouteGeneration.Add(1)
 	ensureLocalInterface := activeProbeProductProfile.EnableVRoutePlatformInterface && sanitized.Enabled && strings.TrimSpace(probeVirtualRouterState.localIP) != ""
 	probeVirtualRouterState.mu.Unlock()
 	probeProductVirtualRouterConfigApplied(sanitized)
@@ -2952,6 +2955,7 @@ func storeProbeVirtualRouterRoutePath(fromNodeID string, toNodeID string, path [
 }
 
 func clearProbeVirtualRouterRouteCache(reason string) {
+	probeVirtualRouterRouteGeneration.Add(1)
 	probeVirtualRouterRouteCacheState.mu.Lock()
 	if len(probeVirtualRouterRouteCacheState.routes) == 0 {
 		probeVirtualRouterRouteCacheState.mu.Unlock()
@@ -2994,6 +2998,9 @@ func clearProbeVirtualRouterRouteCacheForEdge(fromNodeID string, toNodeID string
 		}
 	}
 	probeVirtualRouterRouteCacheState.mu.Unlock()
+	if removed > 0 {
+		probeVirtualRouterRouteGeneration.Add(1)
+	}
 	if removed > 0 && strings.TrimSpace(reason) != "" {
 		log.Printf("probe virtual router route cache entries cleared: reason=%s edge=%s>%s count=%d", strings.TrimSpace(reason), from, to, removed)
 	}
@@ -3012,6 +3019,9 @@ func clearProbeVirtualRouterRouteCacheForPath(path []string, reason string) {
 	_, removed := probeVirtualRouterRouteCacheState.routes[key]
 	delete(probeVirtualRouterRouteCacheState.routes, key)
 	probeVirtualRouterRouteCacheState.mu.Unlock()
+	if removed {
+		probeVirtualRouterRouteGeneration.Add(1)
+	}
 	if removed && strings.TrimSpace(reason) != "" {
 		log.Printf("probe virtual router route cache cleared: path=%s reason=%s", strings.Join(cleanPath, ">"), strings.TrimSpace(reason))
 	}
@@ -3509,8 +3519,13 @@ func writeProbeVirtualRouterWireFrameRaw(writer io.Writer, frame probeVirtualRou
 }
 
 func writeProbeVirtualRouterWireFramesRaw(writer io.Writer, frames []probeVirtualRouterFrame) error {
+	_, err := writeProbeVirtualRouterWireFramesRawInto(writer, frames, nil)
+	return err
+}
+
+func writeProbeVirtualRouterWireFramesRawInto(writer io.Writer, frames []probeVirtualRouterFrame, scratch []byte) ([]byte, error) {
 	if len(frames) == 0 {
-		return nil
+		return scratch, nil
 	}
 	totalBytes := 0
 	capable, _ := writer.(interface{ BinaryPathSupported() bool })
@@ -3520,7 +3535,7 @@ func writeProbeVirtualRouterWireFramesRaw(writer io.Writer, frames []probeVirtua
 		if !binaryPath && routewire.IsBinary(frame.Control) {
 			control, err := routewire.ForPeer(frame.Control, false)
 			if err != nil {
-				return err
+				return scratch, err
 			}
 			if converted == nil {
 				converted = slices.Clone(frames)
@@ -3530,31 +3545,41 @@ func writeProbeVirtualRouterWireFramesRaw(writer io.Writer, frames []probeVirtua
 		}
 		size, err := probeVirtualRouterFrameWireSize(frame)
 		if err != nil {
-			return err
+			return scratch, err
 		}
 		totalBytes += size
 	}
 	if converted != nil {
 		frames = converted
 	}
-	payload := make([]byte, totalBytes)
+	if cap(scratch) < totalBytes {
+		scratch = make([]byte, totalBytes)
+	}
+	payload := scratch[:totalBytes]
 	offset := 0
 	for _, frame := range frames {
 		size := probeVirtualRouterFrameEnvelopeHeaderSize + len(frame.Control) + len(frame.Data)
 		putProbeVirtualRouterWireFrame(payload[offset:offset+size], frame)
 		offset += size
 	}
+	var err error
 	if deadlineWriter, ok := writer.(interface{ SetWriteDeadline(time.Time) error }); ok && probeVirtualRouterFrameWriteTimeout > 0 {
 		defer func() {
 			_ = deadlineWriter.SetWriteDeadline(time.Time{})
 		}()
-		return writeProbeVirtualRouterAllWithWriteIdleTimeout(writer, deadlineWriter, payload, probeVirtualRouterFrameWriteTimeout)
+		err = writeProbeVirtualRouterAllWithWriteIdleTimeout(writer, deadlineWriter, payload, probeVirtualRouterFrameWriteTimeout)
+	} else {
+		err = writeProbeVirtualRouterAll(writer, payload)
 	}
-	return writeProbeVirtualRouterAll(writer, payload)
+	if cap(scratch) > 2*probeVirtualRouterFrameLinkTXBatchBytes {
+		scratch = nil
+	}
+	return scratch, err
 }
 
 func readProbeVirtualRouterWireFrame(reader *bufio.Reader) (probeVirtualRouterFrame, error) {
-	header := make([]byte, probeVirtualRouterFrameEnvelopeHeaderSize)
+	var headerBuf [probeVirtualRouterFrameEnvelopeHeaderSize]byte
+	header := headerBuf[:]
 	if _, err := io.ReadFull(reader, header); err != nil {
 		return probeVirtualRouterFrame{}, err
 	}
@@ -4833,6 +4858,14 @@ func (s *probeVirtualRouterFrameLink) runCarrierTXWorker(token *probeVirtualRout
 		return
 	}
 	var pending *probeVirtualRouterFrame
+	var writeBuf []byte
+	var coalesceTimer *time.Timer
+	defer func() {
+		if coalesceTimer != nil {
+			stopProbeAdaptiveQueueTimer(coalesceTimer)
+		}
+	}()
+	frames := make([]probeVirtualRouterFrame, 0, 64)
 	for {
 		frame := probeVirtualRouterFrame{}
 		ok := false
@@ -4853,7 +4886,7 @@ func (s *probeVirtualRouterFrameLink) runCarrierTXWorker(token *probeVirtualRout
 		if !ok || (len(frame.Data) == 0 && frame.MainType != routewire.KeepaliveMain) {
 			continue
 		}
-		frames := []probeVirtualRouterFrame{frame}
+		frames = append(frames[:0], frame)
 		batchBytes := probeVirtualRouterFrameEnvelopeHeaderSize + len(frame.Control) + len(frame.Data)
 		_, firstQueueName := s.txQueueForFrame(frame)
 		deadline := time.Now().Add(probeVirtualRouterFrameLinkTXCoalesceWindow)
@@ -4864,18 +4897,20 @@ func (s *probeVirtualRouterFrameLink) runCarrierTXWorker(token *probeVirtualRout
 				if wait <= 0 {
 					break
 				}
-				timer := time.NewTimer(wait)
+				if coalesceTimer == nil {
+					coalesceTimer = time.NewTimer(wait)
+				} else {
+					coalesceTimer.Reset(wait)
+				}
 				select {
 				case <-token.tx.Ready():
-					stopProbeAdaptiveQueueTimer(timer)
+					stopProbeAdaptiveQueueTimer(coalesceTimer)
 					next, available = token.tx.TryPop()
 				case <-token.done:
-					stopProbeAdaptiveQueueTimer(timer)
 					return
 				case <-s.done:
-					stopProbeAdaptiveQueueTimer(timer)
 					return
-				case <-timer.C:
+				case <-coalesceTimer.C:
 				}
 			}
 			if !available {
@@ -4892,7 +4927,8 @@ func (s *probeVirtualRouterFrameLink) runCarrierTXWorker(token *probeVirtualRout
 			batchBytes += probeVirtualRouterFrameEnvelopeHeaderSize + len(next.Control) + len(next.Data)
 		}
 		writeStartedAt := time.Now()
-		err := writeProbeVirtualRouterWireFramesRaw(token.conn, frames)
+		var err error
+		writeBuf, err = writeProbeVirtualRouterWireFramesRawInto(token.conn, frames, writeBuf)
 		s.recordTXWriteBatch(time.Since(writeStartedAt), len(frames), batchBytes)
 		if err == nil {
 			var peerUpBytes uint64
@@ -5228,6 +5264,21 @@ func (s *probeVirtualRouterFrameLink) runCarrierRXWorker(token *probeVirtualRout
 				log.Printf("probe virtual router frame rx inline failed: route=%s key=%s slot=%d path=%s err=%v", probeVirtualRouterRuntimeLogRouteID(s.runtime), s.key, token.slot, probeVirtualRouterWireFramePathString(frame, s.requestPath), err)
 			}
 			s.touch()
+			continue
+		}
+		if frame.MainType == probeVirtualRouterFrameMainTypeIP && len(frame.Data) > 0 {
+			shards := s.ensureRXDispatchShards()
+			if err := s.enqueueRXDispatchFrame(frame, shards); err != nil {
+				if errors.Is(err, io.ErrClosedPipe) {
+					return
+				}
+				if shouldLog, dropped := s.recordRXDispatchDrop(); shouldLog {
+					log.Printf("probe virtual router frame rx dispatch enqueue failed: route=%s key=%s path=%s dropped_since_last=%d err=%v", probeVirtualRouterRuntimeLogRouteID(s.runtime), s.key, probeVirtualRouterWireFramePathString(frame, s.requestPath), dropped, err)
+				}
+				recordProbeVirtualRouterRecentPacket("frame_rx", "drop", s.runtime, frame.Data, s.requestPath, false, err)
+			} else {
+				s.touch()
+			}
 			continue
 		}
 		if err := s.enqueueRXFrame(frame); err != nil {
@@ -7316,6 +7367,10 @@ func forwardProbeVirtualRouterPacketAlongPath(packet []byte, dstIP string, path 
 }
 
 func forwardProbeVirtualRouterPacket(packet []byte, dstIP string, path []string, trace []probeVirtualRouterFrameTraceHop, ingress *probeVirtualRouterFrameLink, packetOwned bool) error {
+	return forwardProbeVirtualRouterPacketWithControl(packet, dstIP, path, nil, trace, ingress, packetOwned)
+}
+
+func forwardProbeVirtualRouterPacketWithControl(packet []byte, dstIP string, path []string, preencodedControl []byte, trace []probeVirtualRouterFrameTraceHop, ingress *probeVirtualRouterFrameLink, packetOwned bool) error {
 	localNodeID := currentProbeVirtualRouterLocalNodeID()
 	if localNodeID == "" && len(path) > 0 {
 		localNodeID = normalizeProbeRouteNodeID(path[0])
@@ -7331,11 +7386,16 @@ func forwardProbeVirtualRouterPacket(packet []byte, dstIP string, path []string,
 	if rt == nil {
 		return errors.New("adjacent virtual router runtime is unavailable")
 	}
-	if _, ok := probeVirtualRouterParseICMPEchoLogInfo(packet); ok {
-		trace = appendProbeVirtualRouterICMPTrace(trace, rt, "forward_tx", direction, nextNodeID)
-	}
-	if info, ok := probeVirtualRouterParseICMPEchoLogInfo(packet); ok {
-		log.Printf("probe virtual router icmp forward enqueue: trace_code=icmp-trace-v2 route=%s local_node=%s next_node=%s direction=%s kind=%s src=%s dst=%s id=%d seq=%d path=%s bytes=%d", probeVirtualRouterRuntimeLogRouteID(rt), localNodeID, nextNodeID, direction, info.Kind, info.SourceIP, info.DestinationIP, info.ID, info.Sequence, strings.Join(path, ">"), len(packet))
+	var icmpInfo probeVirtualRouterICMPEchoLogInfo
+	isICMP := len(packet) >= 28 && packet[0]>>4 == 4 && packet[9] == 1
+	if isICMP {
+		if info, ok := probeVirtualRouterParseICMPEchoLogInfo(packet); ok {
+			icmpInfo = info
+			trace = appendProbeVirtualRouterICMPTrace(trace, rt, "forward_tx", direction, nextNodeID)
+			log.Printf("probe virtual router icmp forward enqueue: trace_code=icmp-trace-v2 route=%s local_node=%s next_node=%s direction=%s kind=%s src=%s dst=%s id=%d seq=%d path=%s bytes=%d", probeVirtualRouterRuntimeLogRouteID(rt), localNodeID, nextNodeID, direction, info.Kind, info.SourceIP, info.DestinationIP, info.ID, info.Sequence, strings.Join(path, ">"), len(packet))
+		} else {
+			isICMP = false
+		}
 	}
 	link, err := ensureProbeVirtualRouterFrameLink(rt, direction, dstIP, path)
 	if err != nil {
@@ -7344,9 +7404,14 @@ func forwardProbeVirtualRouterPacket(packet []byte, dstIP string, path []string,
 	if len(packet) == 0 {
 		return errors.New("virtual router ip frame payload is empty")
 	}
-	control, err := marshalProbeVirtualRouterFrameControl(path, trace)
-	if err != nil {
-		return err
+	var control []byte
+	if len(preencodedControl) > 0 && len(trace) == 0 {
+		control = preencodedControl
+	} else {
+		control, err = marshalProbeVirtualRouterFrameControl(path, trace)
+		if err != nil {
+			return err
+		}
 	}
 	frame := probeVirtualRouterFrame{MainType: probeVirtualRouterFrameMainTypeIP, SubType: probeVirtualRouterIPSubTypeIPv4, Control: control, Data: packet}
 	if !packetOwned {
@@ -7375,8 +7440,8 @@ func forwardProbeVirtualRouterPacket(packet []byte, dstIP string, path []string,
 	}
 	recordProbeVirtualRouterRuntimeFrameSent(rt, len(packet))
 	recordProbeVirtualRouterRuntimePacketForwarded(rt, len(packet))
-	if info, ok := probeVirtualRouterParseICMPEchoLogInfo(packet); ok {
-		log.Printf("probe virtual router icmp forward queued: trace_code=icmp-trace-v2 route=%s local_node=%s next_node=%s direction=%s kind=%s src=%s dst=%s id=%d seq=%d path=%s bytes=%d", probeVirtualRouterRuntimeLogRouteID(rt), localNodeID, nextNodeID, direction, info.Kind, info.SourceIP, info.DestinationIP, info.ID, info.Sequence, strings.Join(path, ">"), len(packet))
+	if isICMP {
+		log.Printf("probe virtual router icmp forward queued: trace_code=icmp-trace-v2 route=%s local_node=%s next_node=%s direction=%s kind=%s src=%s dst=%s id=%d seq=%d path=%s bytes=%d", probeVirtualRouterRuntimeLogRouteID(rt), localNodeID, nextNodeID, direction, icmpInfo.Kind, icmpInfo.SourceIP, icmpInfo.DestinationIP, icmpInfo.ID, icmpInfo.Sequence, strings.Join(path, ">"), len(packet))
 	}
 	return nil
 }

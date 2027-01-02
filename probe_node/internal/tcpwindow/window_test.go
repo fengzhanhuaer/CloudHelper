@@ -139,4 +139,8 @@ func TestPoolSpecificLimits(t *testing.T) {
 	if idle.tx.applied < carrierMinimumShare || idle.rx.applied < carrierMinimumShare {
 		t.Fatalf("idle carrier shrunk below floor: tx=%d rx=%d want>=%d", idle.tx.applied, idle.rx.applied, carrierMinimumShare)
 	}
+
+	if egressMeters.maxPayload != endpointMaxPayload || egressMeters.initialPayload != endpointInitialPayload {
+		t.Fatalf("egress pool limits=(%d,%d), want (%d,%d)", egressMeters.initialPayload, egressMeters.maxPayload, endpointInitialPayload, endpointMaxPayload)
+	}
 }

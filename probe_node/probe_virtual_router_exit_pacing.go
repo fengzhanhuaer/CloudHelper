@@ -11,6 +11,7 @@ import (
 
 	"github.com/cloudhelper/probe_node/internal/tcpwindow"
 	"golang.org/x/time/rate"
+	"gvisor.dev/gvisor/pkg/tcpip"
 	"gvisor.dev/gvisor/pkg/tcpip/stack"
 )
 
@@ -172,6 +173,7 @@ func (p *probeExitTCPPacer) recordSend(now time.Time, bytes int) {
 
 type probeExitPacedConn struct {
 	net.Conn
+	ep           tcpip.Endpoint
 	netstack     *probeVirtualRouterExitNetstack
 	shard        *probeAdaptiveQueue[probeVirtualRouterExitNetstackOutputPacket]
 	peer         *probeVirtualRouterRuntime
@@ -182,7 +184,7 @@ type probeExitPacedConn struct {
 	writeBlocked bool
 }
 
-func (n *probeVirtualRouterExitNetstack) paceTCPReply(conn net.Conn, id stack.TransportEndpointID) net.Conn {
+func (n *probeVirtualRouterExitNetstack) paceTCPReply(conn net.Conn, ep tcpip.Endpoint, id stack.TransportEndpointID) net.Conn {
 	if len(n.outputDispatch) == 0 || id.LocalAddress.Len() != 4 || id.RemoteAddress.Len() != 4 {
 		return conn
 	}
@@ -200,7 +202,7 @@ func (n *probeVirtualRouterExitNetstack) paceTCPReply(conn net.Conn, id stack.Tr
 	if next := probeVirtualRouterNextHopInPath(path, currentProbeVirtualRouterLocalNodeID()); next != "" {
 		peer, _ = probeVirtualRouterRuntimeForAdjacentNode(next)
 	}
-	return &probeExitPacedConn{Conn: conn, netstack: n, shard: n.outputDispatch[shard], peer: peer, closed: make(chan struct{})}
+	return &probeExitPacedConn{Conn: conn, ep: ep, netstack: n, shard: n.outputDispatch[shard], peer: peer, closed: make(chan struct{})}
 }
 
 func (c *probeExitPacedConn) Write(data []byte) (int, error) {
@@ -267,7 +269,18 @@ func (c *probeExitPacedConn) Write(data []byte) (int, error) {
 }
 
 func (c *probeExitPacedConn) outputQueueAbove(limit int) bool {
-	return c.shard.Len() > limit || c.netstack.linkEP.NumQueued() > limit
+	if c.shard != nil && c.shard.Len() > limit {
+		return true
+	}
+	if c.netstack != nil && c.netstack.linkEP != nil && c.netstack.linkEP.NumQueued() > limit {
+		return true
+	}
+	if c.peer != nil {
+		if link := c.peer.activeFrameLink.Load(); link != nil && link.tx != nil && link.tx.Len() > limit {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *probeExitPacedConn) wait(delay time.Duration) error {

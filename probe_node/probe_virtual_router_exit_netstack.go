@@ -69,6 +69,7 @@ type probeVirtualRouterExitNetstackOutputPacket struct {
 	payload []byte
 	dstIP   string
 	path    []string
+	control []byte
 }
 
 type probeVirtualRouterExitNetstackSnapshot struct {
@@ -97,12 +98,29 @@ var probeVirtualRouterExitNetstackState = struct {
 	runner *probeVirtualRouterExitNetstack
 }{}
 
+var probeVirtualRouterExitNetstackRunner atomic.Pointer[probeVirtualRouterExitNetstack]
+
 var errProbeVirtualRouterExitNetstackOutputQueueFull = errors.New("exit response dispatch queue full")
 
 var probeVirtualRouterSendICMPEcho = sendProbeVirtualRouterICMPEcho
 var probeVirtualRouterExitLookupIPv4 = lookupProbeVirtualRouterExitSystemIPv4s
 var probeVirtualRouterExitDialTargetTCP = dialProbeVirtualRouterProductExitTCP
 var probeVirtualRouterExitDialTargetUDP = dialProbeVirtualRouterProductExitUDP
+
+func probeVirtualRouterIPv4HasTransportPort(packet []byte) bool {
+	if len(packet) < 24 || packet[0]>>4 != 4 {
+		return false
+	}
+	ihl := int(packet[0]&0x0F) * 4
+	if ihl < 20 || len(packet) < ihl+4 {
+		return false
+	}
+	proto := packet[9]
+	if proto != 6 && proto != 17 {
+		return false
+	}
+	return binary.BigEndian.Uint16(packet[ihl+2:ihl+4]) != 0
+}
 
 func handleProbeVirtualRouterFakeIPExitPacket(runtime *probeVirtualRouterRuntime, link *probeVirtualRouterFrameLink, packet []byte, path []string) bool {
 	dstIP := probeVirtualRouterIPv4Destination(packet)
@@ -119,11 +137,10 @@ func handleProbeVirtualRouterFakeIPExitPacket(runtime *probeVirtualRouterRuntime
 	if !ok {
 		return false
 	}
-	if fakeIP && handleProbeVirtualRouterFakeIPExitICMPEchoRequest(runtime, link, packet, path, entry) {
+	if fakeIP && len(packet) >= 28 && packet[9] == 1 && handleProbeVirtualRouterFakeIPExitICMPEchoRequest(runtime, link, packet, path, entry) {
 		return true
 	}
-	info, ok := probeVirtualRouterParseTCPUDPLogInfo(packet)
-	if !ok || info.DestinationPort == 0 {
+	if !probeVirtualRouterIPv4HasTransportPort(packet) {
 		return false
 	}
 	runner, err := currentProbeVirtualRouterExitNetstack()
@@ -132,8 +149,9 @@ func handleProbeVirtualRouterFakeIPExitPacket(runtime *probeVirtualRouterRuntime
 		log.Printf("probe virtual router fake ip exit netstack unavailable: route=%s dst=%s err=%v", probeVirtualRouterRuntimeLogRouteID(runtime), dstIP, err)
 		return false
 	}
-	if err := runner.Inject(packet); err != nil {
+	if err := runner.InjectOwned(packet); err != nil {
 		recordProbeVirtualRouterRuntimeDeliveryError(runtime, err)
+		info, _ := probeVirtualRouterParseTCPUDPLogInfo(packet)
 		log.Printf("probe virtual router fake ip exit inject failed: route=%s proto=%s src=%s:%d dst=%s:%d domain=%s err=%v", probeVirtualRouterRuntimeLogRouteID(runtime), info.Protocol, info.SourceIP, info.SourcePort, info.DestinationIP, info.DestinationPort, strings.TrimSpace(entry.Domain), err)
 		return false
 	}
@@ -161,9 +179,13 @@ func currentProbeVirtualRouterExitEntryForDestinationIP(dstIP string, runtime *p
 }
 
 func currentProbeVirtualRouterExitNetstack() (*probeVirtualRouterExitNetstack, error) {
+	if runner := probeVirtualRouterExitNetstackRunner.Load(); runner != nil && !runner.closed.Load() {
+		return runner, nil
+	}
 	probeVirtualRouterExitNetstackState.mu.Lock()
 	defer probeVirtualRouterExitNetstackState.mu.Unlock()
 	if probeVirtualRouterExitNetstackState.runner != nil && !probeVirtualRouterExitNetstackState.runner.closed.Load() {
+		probeVirtualRouterExitNetstackRunner.Store(probeVirtualRouterExitNetstackState.runner)
 		return probeVirtualRouterExitNetstackState.runner, nil
 	}
 	runner, err := newProbeVirtualRouterExitNetstack()
@@ -171,6 +193,7 @@ func currentProbeVirtualRouterExitNetstack() (*probeVirtualRouterExitNetstack, e
 		return nil, err
 	}
 	probeVirtualRouterExitNetstackState.runner = runner
+	probeVirtualRouterExitNetstackRunner.Store(runner)
 	return runner, nil
 }
 
@@ -178,6 +201,7 @@ func resetProbeVirtualRouterExitNetstackForTest() {
 	probeVirtualRouterExitNetstackState.mu.Lock()
 	runner := probeVirtualRouterExitNetstackState.runner
 	probeVirtualRouterExitNetstackState.runner = nil
+	probeVirtualRouterExitNetstackRunner.Store(nil)
 	probeVirtualRouterExitNetstackState.mu.Unlock()
 	if runner != nil {
 		_ = runner.Close()
@@ -412,6 +436,15 @@ func snapshotProbeVirtualRouterExitNetstack() probeVirtualRouterExitNetstackSnap
 }
 
 func (n *probeVirtualRouterExitNetstack) Inject(packet []byte) error {
+	if len(packet) == 0 {
+		return nil
+	}
+	return n.InjectOwned(append([]byte(nil), packet...))
+}
+
+// InjectOwned takes ownership of packet (must not be mutated by caller afterwards)
+// to avoid an extra full-packet copy on the carrier RX hot path.
+func (n *probeVirtualRouterExitNetstack) InjectOwned(packet []byte) error {
 	if n == nil || n.closed.Load() {
 		return io.ErrClosedPipe
 	}
@@ -423,23 +456,68 @@ func (n *probeVirtualRouterExitNetstack) Inject(packet []byte) error {
 		return err
 	}
 	pkt := stack.NewPacketBuffer(stack.PacketBufferOptions{
-		Payload: buffer.MakeWithData(append([]byte(nil), packet...)),
+		Payload: buffer.MakeWithData(packet),
 	})
 	defer pkt.DecRef()
 	n.linkEP.InjectInbound(protocol, pkt)
 	return nil
 }
 
+type probeExitOutputRouteCacheEntry struct {
+	dstIP     string
+	path      []string
+	control   []byte
+	expiresAt time.Time
+}
+
+const (
+	probeExitOutputBatchMax      = 64
+	probeExitOutputRouteCacheMax = 1024
+	probeExitOutputRouteCacheTTL = 2 * time.Second
+)
+
 func (n *probeVirtualRouterExitNetstack) outputLoop(ctx context.Context) {
 	defer close(n.doneCh)
-	for {
-		packet := n.linkEP.ReadContext(ctx)
-		if packet == nil {
-			if ctx.Err() != nil {
-				return
-			}
-			continue
+	routeCache := make(map[uint32]probeExitOutputRouteCacheEntry, 64)
+	cacheGen := probeVirtualRouterRouteGeneration.Load()
+
+	resolveOutputRoute := func(payload []byte, now time.Time) (string, []string, []byte) {
+		gen := probeVirtualRouterRouteGeneration.Load()
+		if gen != cacheGen {
+			clear(routeCache)
+			cacheGen = gen
 		}
+		if len(payload) >= 20 && payload[0]>>4 == 4 {
+			dstKey := binary.BigEndian.Uint32(payload[16:20])
+			if entry, ok := routeCache[dstKey]; ok && now.Before(entry.expiresAt) {
+				return entry.dstIP, entry.path, entry.control
+			}
+			dstIP := probeVirtualRouterIPv4Destination(payload)
+			path := currentProbeVirtualRouterPathForPacket(payload, dstIP)
+			if len(path) < 2 {
+				return dstIP, nil, nil
+			}
+			control, err := marshalProbeVirtualRouterFrameControl(path, nil)
+			if err != nil {
+				control = nil
+			}
+			if len(routeCache) >= probeExitOutputRouteCacheMax {
+				clear(routeCache)
+			}
+			routeCache[dstKey] = probeExitOutputRouteCacheEntry{
+				dstIP:     dstIP,
+				path:      path,
+				control:   control,
+				expiresAt: now.Add(probeExitOutputRouteCacheTTL),
+			}
+			return dstIP, path, control
+		}
+		dstIP := probeVirtualRouterIPv4Destination(payload)
+		path := currentProbeVirtualRouterPathForPacket(payload, dstIP)
+		return dstIP, path, nil
+	}
+
+	dispatchPacket := func(packet *stack.PacketBuffer, now time.Time) bool {
 		payload := make([]byte, 0, packet.Size())
 		views, offset := packet.AsViewList()
 		for view := views.Front(); view != nil; view = view.Next() {
@@ -453,18 +531,17 @@ func (n *probeVirtualRouterExitNetstack) outputLoop(ctx context.Context) {
 		}
 		packet.DecRef()
 		if len(payload) == 0 {
-			continue
+			return true
 		}
-		dstIP := probeVirtualRouterIPv4Destination(payload)
-		path := currentProbeVirtualRouterPathForPacket(payload, dstIP)
+		dstIP, path, control := resolveOutputRoute(payload, now)
 		if len(path) < 2 {
 			n.outputDropped.Add(1)
 			log.Printf("probe virtual router fake ip exit response drop: dst=%s reason=path_unavailable", dstIP)
-			continue
+			return true
 		}
-		if err := n.enqueueOutputPacket(ctx, payload, dstIP, path); err != nil {
+		if err := n.enqueueOutputPacketWithControl(ctx, payload, dstIP, path, control); err != nil {
 			if ctx.Err() != nil || n.closed.Load() {
-				return
+				return false
 			}
 			n.outputDropped.Add(1)
 			if errors.Is(err, errProbeVirtualRouterExitNetstackOutputQueueFull) {
@@ -472,16 +549,44 @@ func (n *probeVirtualRouterExitNetstack) outputLoop(ctx context.Context) {
 			}
 			log.Printf("probe virtual router fake ip exit response drop: dst=%s path=%s err=%v", dstIP, strings.Join(path, ">"), err)
 		}
+		return true
+	}
+
+	for {
+		packet := n.linkEP.ReadContext(ctx)
+		if packet == nil {
+			if ctx.Err() != nil {
+				return
+			}
+			continue
+		}
+		now := time.Now()
+		if !dispatchPacket(packet, now) {
+			return
+		}
+		for drained := 1; drained < probeExitOutputBatchMax; drained++ {
+			next := n.linkEP.Read()
+			if next == nil {
+				break
+			}
+			if !dispatchPacket(next, now) {
+				return
+			}
+		}
 	}
 }
 
 // The caller transfers ownership of the packet's byte slice.
 func (n *probeVirtualRouterExitNetstack) enqueueOutputPacket(ctx context.Context, payload []byte, dstIP string, path []string) error {
+	return n.enqueueOutputPacketWithControl(ctx, payload, dstIP, path, nil)
+}
+
+func (n *probeVirtualRouterExitNetstack) enqueueOutputPacketWithControl(ctx context.Context, payload []byte, dstIP string, path []string, control []byte) error {
 	if n == nil || n.closed.Load() {
 		return io.ErrClosedPipe
 	}
 	if len(n.outputDispatch) == 0 {
-		if err := forwardProbeVirtualRouterExitNetstackPacket(payload, dstIP, path); err != nil {
+		if err := forwardProbeVirtualRouterExitNetstackPacketWithControl(payload, dstIP, path, control); err != nil {
 			return err
 		}
 		n.outputForwarded.Add(1)
@@ -489,10 +594,15 @@ func (n *probeVirtualRouterExitNetstack) enqueueOutputPacket(ctx context.Context
 	}
 	shardID := probeVirtualRouterPacketDispatchShard(payload, len(n.outputDispatch))
 	shard := n.outputDispatch[shardID]
+	pathSlice := path
+	if len(control) == 0 {
+		pathSlice = append([]string(nil), path...)
+	}
 	item := probeVirtualRouterExitNetstackOutputPacket{
 		payload: payload,
 		dstIP:   strings.TrimSpace(dstIP),
-		path:    append([]string(nil), path...),
+		path:    pathSlice,
+		control: control,
 	}
 	if !shard.TryPush(item) {
 		if err := ctx.Err(); err != nil {
@@ -528,7 +638,7 @@ func (n *probeVirtualRouterExitNetstack) outputForwardWorker(ctx context.Context
 			if len(item.payload) == 0 {
 				continue
 			}
-			if err := forwardProbeVirtualRouterExitNetstackPacket(item.payload, item.dstIP, item.path); err != nil {
+			if err := forwardProbeVirtualRouterExitNetstackPacketWithControl(item.payload, item.dstIP, item.path, item.control); err != nil {
 				n.outputDropped.Add(1)
 				continue
 			}
@@ -538,7 +648,11 @@ func (n *probeVirtualRouterExitNetstack) outputForwardWorker(ctx context.Context
 }
 
 func forwardProbeVirtualRouterExitNetstackPacket(payload []byte, dstIP string, path []string) error {
-	if err := forwardProbeVirtualRouterPacket(payload, dstIP, path, nil, nil, true); err != nil {
+	return forwardProbeVirtualRouterExitNetstackPacketWithControl(payload, dstIP, path, nil)
+}
+
+func forwardProbeVirtualRouterExitNetstackPacketWithControl(payload []byte, dstIP string, path []string, control []byte) error {
+	if err := forwardProbeVirtualRouterPacketWithControl(payload, dstIP, path, control, nil, nil, true); err != nil {
 		log.Printf("probe virtual router fake ip exit response forward failed: dst=%s path=%s err=%v", dstIP, strings.Join(path, ">"), err)
 		return err
 	}
@@ -590,7 +704,7 @@ func (n *probeVirtualRouterExitNetstack) handleTCPForwarder(req *tcp.ForwarderRe
 	if n.gateway {
 		go func() { defer release(); relayProbeGatewayTCP(inbound, id.LocalAddress, id.LocalPort) }()
 	} else {
-		inbound = n.paceTCPReply(inbound, id)
+		inbound = n.paceTCPReply(inbound, ep, id)
 		go func() { defer release(); relayProbeVirtualRouterExitTCP(inbound, id.LocalAddress, id.LocalPort) }()
 	}
 }
