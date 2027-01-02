@@ -75,7 +75,7 @@ const (
 	mobileVRouteCarrierRetryMax                     = 30 * time.Second
 	mobileVRouteCarrierTXBufferFrames               = 256
 	mobileVRouteCarrierTXControlBufferFrames        = 32
-	mobileVRouteCarrierTXBatchBytes                 = 64 * 1024
+	mobileVRouteCarrierTXBatchBytes                 = 256 * 1024
 	mobileVRouteCarrierTXCoalesceWindow             = 200 * time.Microsecond
 	mobileVRouteCarrierRXBufferFrames               = 512
 	mobileVRouteMaxHops                             = 3
@@ -505,8 +505,22 @@ func selectMobileVRouteActiveCarrier(plan mobileVRouteForwardPlan, frame mobileV
 		}
 	}
 	selected := first
-	if preferred := slots[first.nextFlowSlot]; preferred != nil {
-		selected = preferred
+	bestDepth := -1
+	startSlot := first.nextFlowSlot
+	if startSlot < 0 || startSlot >= routewire.DirectCarrierSlots {
+		startSlot = 0
+	}
+	for offset := range routewire.DirectCarrierSlots {
+		slot := (startSlot + offset) % routewire.DirectCarrierSlots
+		candidate := slots[slot]
+		if candidate == nil {
+			continue
+		}
+		depth := len(candidate.tx)
+		if bestDepth < 0 || depth < bestDepth {
+			selected = candidate
+			bestDepth = depth
+		}
 	}
 	first.nextFlowSlot = (selected.plan.CarrierSlot + 1) % routewire.DirectCarrierSlots
 	generation := plan.Config.generation
@@ -679,12 +693,20 @@ func (c *mobileVRouteCarrier) runTXWorker() {
 	if c == nil || c.tx == nil || c.txControl == nil || c.done == nil {
 		return
 	}
+	frames := make([]mobileVRouteFrame, 0, 64)
+	writeBuf := make([]byte, 0, mobileVRouteCarrierTXBatchBytes)
+	var coalesceTimer *time.Timer
+	defer func() {
+		if coalesceTimer != nil {
+			coalesceTimer.Stop()
+		}
+	}()
 	for {
 		frame, ok := c.nextTXFrame()
 		if !ok {
 			return
 		}
-		frames := []mobileVRouteFrame{frame}
+		frames = append(frames[:0], frame)
 		batchBytes := mobileVRouteFrameEnvelopeHeaderSize + len(frame.Control) + len(frame.Data)
 		coalesceDeadline := time.Time{}
 		if mobileVRouteFrameIsIP(frame) {
@@ -693,7 +715,7 @@ func (c *mobileVRouteCarrier) runTXWorker() {
 		for batchBytes < mobileVRouteCarrierTXBatchBytes {
 			next, available := c.tryNextTXFrame()
 			if !available && !coalesceDeadline.IsZero() {
-				next, available = c.waitNextTXFrameUntil(coalesceDeadline)
+				next, available = c.waitNextTXFrameUntilWithTimer(coalesceDeadline, &coalesceTimer)
 			}
 			if !available {
 				break
@@ -701,14 +723,15 @@ func (c *mobileVRouteCarrier) runTXWorker() {
 			frames = append(frames, next)
 			batchBytes += mobileVRouteFrameEnvelopeHeaderSize + len(next.Control) + len(next.Data)
 		}
-		payload, err := encodeMobileVRouteFramesForPeer(frames, c.binaryPath)
+		var err error
+		writeBuf, err = appendEncodedMobileVRouteFramesForPeer(writeBuf[:0], frames, c.binaryPath)
 		if err == nil && mobileVRouteFrameWriteTimeout > 0 {
 			_ = c.conn.SetWriteDeadline(time.Now().Add(mobileVRouteFrameWriteTimeout))
 		}
 		if err == nil {
 			writeStartedAt := time.Now()
-			err = writeMobileVRouteAll(c.conn, payload)
-			c.recordTXWriteBatch(time.Since(writeStartedAt), len(frames), len(payload))
+			err = writeMobileVRouteAll(c.conn, writeBuf)
+			c.recordTXWriteBatch(time.Since(writeStartedAt), len(frames), len(writeBuf))
 		}
 		if mobileVRouteFrameWriteTimeout > 0 {
 			_ = c.conn.SetWriteDeadline(time.Time{})
@@ -730,6 +753,11 @@ func (c *mobileVRouteCarrier) runTXWorker() {
 			} else {
 				c.txControlFrames.Add(1)
 			}
+		}
+		clear(frames)
+		frames = frames[:0]
+		if cap(writeBuf) > 2*mobileVRouteCarrierTXBatchBytes {
+			writeBuf = make([]byte, 0, mobileVRouteCarrierTXBatchBytes)
 		}
 		c.markActivity()
 	}
@@ -790,6 +818,16 @@ func (c *mobileVRouteCarrier) tryNextTXFrame() (mobileVRouteFrame, bool) {
 }
 
 func (c *mobileVRouteCarrier) waitNextTXFrameUntil(deadline time.Time) (mobileVRouteFrame, bool) {
+	var timer *time.Timer
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
+	return c.waitNextTXFrameUntilWithTimer(deadline, &timer)
+}
+
+func (c *mobileVRouteCarrier) waitNextTXFrameUntilWithTimer(deadline time.Time, timerPtr **time.Timer) (mobileVRouteFrame, bool) {
 	if c == nil || c.done == nil {
 		return mobileVRouteFrame{}, false
 	}
@@ -800,8 +838,19 @@ func (c *mobileVRouteCarrier) waitNextTXFrameUntil(deadline time.Time) (mobileVR
 	if wait <= 0 {
 		return mobileVRouteFrame{}, false
 	}
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
+	timer := *timerPtr
+	if timer == nil {
+		timer = time.NewTimer(wait)
+		*timerPtr = timer
+	} else {
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		timer.Reset(wait)
+	}
 	select {
 	case frame := <-c.txControl:
 		return frame, true
@@ -966,7 +1015,7 @@ func (c *mobileVRouteCarrier) runRXWorker() {
 		case frame := <-c.rx:
 			trackMobileVRouteInbound(frame.Data)
 			if writeBack := c.currentWriteBack(); writeBack != nil {
-				if err := writeBack(append([]byte(nil), frame.Data...)); err != nil {
+				if err := writeBack(frame.Data); err != nil {
 					c.markError(err)
 					androidLogStore.add("vpn", "warn", "vroute packet writeback failed: "+err.Error())
 				} else {
@@ -1737,6 +1786,10 @@ func buildMobileVRouteIPFrame(packet []byte, path []string) (mobileVRouteFrame, 
 }
 
 func encodeMobileVRouteFrame(frame mobileVRouteFrame) ([]byte, error) {
+	return appendEncodedMobileVRouteFrame(nil, frame)
+}
+
+func appendEncodedMobileVRouteFrame(dst []byte, frame mobileVRouteFrame) ([]byte, error) {
 	controlLen := len(frame.Control)
 	dataLen := len(frame.Data)
 	if controlLen > mobileVRouteFrameMaxControlBytes {
@@ -1746,7 +1799,14 @@ func encodeMobileVRouteFrame(frame mobileVRouteFrame) ([]byte, error) {
 		return nil, fmt.Errorf("vroute frame data too large: %d", dataLen)
 	}
 	frameLen := mobileVRouteFrameEnvelopeHeaderSize + controlLen + dataLen
-	out := make([]byte, frameLen)
+	start := len(dst)
+	if cap(dst)-start < frameLen {
+		grown := make([]byte, start, max(cap(dst)*2, start+frameLen))
+		copy(grown, dst)
+		dst = grown
+	}
+	dst = dst[:start+frameLen]
+	out := dst[start:]
 	binary.BigEndian.PutUint16(out[0:2], mobileVRouteFrameEnvelopeMagic)
 	binary.BigEndian.PutUint16(out[2:4], frame.MainType)
 	binary.BigEndian.PutUint16(out[4:6], frame.SubType)
@@ -1755,7 +1815,7 @@ func encodeMobileVRouteFrame(frame mobileVRouteFrame) ([]byte, error) {
 	copy(out[mobileVRouteFrameEnvelopeHeaderSize:], frame.Control)
 	copy(out[mobileVRouteFrameEnvelopeHeaderSize+controlLen:], frame.Data)
 	binary.BigEndian.PutUint16(out[10:12], mobileVRouteFrameChecksum(out[:10], frame.Control, frame.Data))
-	return out, nil
+	return dst, nil
 }
 
 func encodeMobileVRouteFrames(frames []mobileVRouteFrame) ([]byte, error) {
@@ -1763,34 +1823,30 @@ func encodeMobileVRouteFrames(frames []mobileVRouteFrame) ([]byte, error) {
 }
 
 func encodeMobileVRouteFramesForPeer(frames []mobileVRouteFrame, binaryPath bool) ([]byte, error) {
+	return appendEncodedMobileVRouteFramesForPeer(nil, frames, binaryPath)
+}
+
+func appendEncodedMobileVRouteFramesForPeer(dst []byte, frames []mobileVRouteFrame, binaryPath bool) ([]byte, error) {
 	if len(frames) == 0 {
-		return nil, nil
+		return dst, nil
 	}
-	totalBytes := 0
-	encoded := make([][]byte, 0, len(frames))
 	for _, frame := range frames {
 		control, err := routewire.ForPeer(frame.Control, binaryPath)
 		if err != nil {
 			return nil, err
 		}
 		frame.Control = control
-		payload, err := encodeMobileVRouteFrame(frame)
+		dst, err = appendEncodedMobileVRouteFrame(dst, frame)
 		if err != nil {
 			return nil, err
 		}
-		encoded = append(encoded, payload)
-		totalBytes += len(payload)
 	}
-	payload := make([]byte, 0, totalBytes)
-	for _, framePayload := range encoded {
-		payload = append(payload, framePayload...)
-	}
-	return payload, nil
+	return dst, nil
 }
 
 func readMobileVRouteFrame(reader *bufio.Reader) (mobileVRouteFrame, error) {
-	header := make([]byte, mobileVRouteFrameEnvelopeHeaderSize)
-	if _, err := io.ReadFull(reader, header); err != nil {
+	var header [mobileVRouteFrameEnvelopeHeaderSize]byte
+	if _, err := io.ReadFull(reader, header[:]); err != nil {
 		return mobileVRouteFrame{}, err
 	}
 	if binary.BigEndian.Uint16(header[0:2]) != mobileVRouteFrameEnvelopeMagic {
@@ -1801,20 +1857,28 @@ func readMobileVRouteFrame(reader *bufio.Reader) (mobileVRouteFrame, error) {
 	if controlLen > mobileVRouteFrameMaxControlBytes || dataLen > mobileVRouteFrameMaxDataBytes || mobileVRouteFrameEnvelopeHeaderSize+controlLen+dataLen > mobileVRouteFrameMaxBytes {
 		return mobileVRouteFrame{}, errors.New("invalid vroute frame length")
 	}
-	payload := make([]byte, controlLen+dataLen)
-	if _, err := io.ReadFull(reader, payload); err != nil {
-		return mobileVRouteFrame{}, err
+	var control []byte
+	if controlLen > 0 {
+		control = make([]byte, controlLen)
+		if _, err := io.ReadFull(reader, control); err != nil {
+			return mobileVRouteFrame{}, err
+		}
 	}
-	control := payload[:controlLen]
-	data := payload[controlLen:]
+	var data []byte
+	if dataLen > 0 {
+		data = make([]byte, dataLen)
+		if _, err := io.ReadFull(reader, data); err != nil {
+			return mobileVRouteFrame{}, err
+		}
+	}
 	if got, want := binary.BigEndian.Uint16(header[10:12]), mobileVRouteFrameChecksum(header[:10], control, data); got != want {
 		return mobileVRouteFrame{}, errors.New("vroute frame checksum mismatch")
 	}
 	return mobileVRouteFrame{
 		MainType: binary.BigEndian.Uint16(header[2:4]),
 		SubType:  binary.BigEndian.Uint16(header[4:6]),
-		Control:  append([]byte(nil), control...),
-		Data:     append([]byte(nil), data...),
+		Control:  control,
+		Data:     data,
 	}, nil
 }
 

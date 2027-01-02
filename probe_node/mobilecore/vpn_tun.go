@@ -31,7 +31,6 @@ import (
 	"gvisor.dev/gvisor/pkg/waiter"
 
 	"github.com/cloudhelper/probe_node/internal/dnsupstream"
-	"github.com/cloudhelper/probe_node/internal/routewire"
 )
 
 const (
@@ -47,7 +46,6 @@ const (
 	vpnDNSPersistDelay  = 10 * time.Second
 	vpnDNSReadTimeout   = 20 * time.Second
 	vpnDNSLookupTimeout = 5 * time.Second
-	vpnTunWriteTimeout  = routewire.DataQueueWait
 	vpnDNSCacheFileName = "android_vpn_dns_cache.json"
 )
 
@@ -700,13 +698,14 @@ func (n *androidVPNDataPlane) outputLoop(ctx context.Context) {
 			continue
 		}
 		view := packet.ToView()
-		payload := append([]byte(nil), view.AsSlice()...)
+		payload := view.AsSlice()
+		var err error
+		if len(payload) > 0 {
+			err = n.writeTunPacket(payload)
+		}
 		view.Release()
 		packet.DecRef()
-		if len(payload) == 0 {
-			continue
-		}
-		if err := n.writeTunPacket(payload); err != nil {
+		if err != nil {
 			if ctx.Err() != nil || errors.Is(err, os.ErrClosed) {
 				return
 			}
@@ -724,10 +723,6 @@ func (n *androidVPNDataPlane) writeTunPacket(packet []byte) error {
 	}
 	n.tunWriteMu.Lock()
 	defer n.tunWriteMu.Unlock()
-	if vpnTunWriteTimeout > 0 {
-		_ = n.tun.SetWriteDeadline(time.Now().Add(vpnTunWriteTimeout))
-		defer n.tun.SetWriteDeadline(time.Time{})
-	}
 	nn, err := n.tun.Write(packet)
 	if err != nil {
 		return err
@@ -750,7 +745,7 @@ func (n *androidVPNDataPlane) Write(packet []byte) (int, error) {
 		return 0, err
 	}
 	pkt := stack.NewPacketBuffer(stack.PacketBufferOptions{
-		Payload: buffer.MakeWithData(append([]byte(nil), packet...)),
+		Payload: buffer.MakeWithData(packet),
 	})
 	defer pkt.DecRef()
 	n.linkEP.InjectInbound(protocol, pkt)

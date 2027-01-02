@@ -796,6 +796,7 @@ function renderVRouteRTTResult(result) {
 function runVRouteSpeed() {
   const select = byId("vrouteRTTTarget");
   const targetNodeID = select ? String(select.value || "").trim() : "";
+  setCopyButtonVisible("vrouteSpeedCopy", false);
   if (!targetNodeID) {
     setText("vrouteSpeedResult", "请选择目标节点");
     return;
@@ -819,6 +820,7 @@ function runVRouteSpeed() {
     }
   } catch (error) {
     setText("vrouteSpeedResult", `测速失败：${error && error.message ? error.message : error}`);
+    setCopyButtonVisible("vrouteSpeedCopy", true);
     if (button) {
       button.disabled = false;
       button.textContent = "下载测速";
@@ -831,10 +833,12 @@ function renderVRouteSpeedResult(result) {
   const download = result.download || result.down || {};
   if (!result.ok) {
     setText("vrouteSpeedResult", `测速失败：${result.error || "未收到完整结果"}${path ? `；路径 ${path}` : ""}`);
+    setCopyButtonVisible("vrouteSpeedCopy", true);
     return;
   }
   const downloadMbps = Number(download.mbps || 0).toFixed(2);
   setText("vrouteSpeedResult", `下载 ${downloadMbps} Mbps${path ? `；路径 ${path}` : ""}`);
+  setCopyButtonVisible("vrouteSpeedCopy", true);
 }
 
 function renderVRouteHealth(enabled, error, updatedAt, lastErrorAt) {
@@ -1589,19 +1593,81 @@ function formatInfoBoxTime(value) {
   return Number.isNaN(date.getTime()) ? String(value || "") : date.toLocaleString();
 }
 
+async function copyTextWithFallback(text) {
+  const value = String(text || "").trim();
+  if (!value) {
+    throw new Error("empty text");
+  }
+  if (hasCloudHelper("copyText")) {
+    window.CloudHelper.copyText(value);
+    return;
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    try {
+      await navigator.clipboard.writeText(value);
+      return;
+    } catch (_) {
+    }
+  }
+  const textarea = document.createElement("textarea");
+  textarea.value = value;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  textarea.style.pointerEvents = "none";
+  document.body.appendChild(textarea);
+  textarea.select();
+  textarea.setSelectionRange(0, value.length);
+  const copied = document.execCommand && document.execCommand("copy");
+  document.body.removeChild(textarea);
+  if (!copied) {
+    throw new Error("clipboard unavailable");
+  }
+}
+
 async function copyInfoBoxText(text) {
   try {
-    if (hasCloudHelper("copyText")) {
-      window.CloudHelper.copyText(text);
-    } else if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(text);
-    } else {
-      throw new Error("clipboard unavailable");
-    }
+    await copyTextWithFallback(text);
     showToast("已复制", false);
   } catch (error) {
     showToast(`复制失败：${error && error.message ? error.message : error}`, true);
   }
+}
+
+function isSelectionInside(element) {
+  if (!element || !window.getSelection) return false;
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return false;
+  const anchorNode = selection.anchorNode;
+  const focusNode = selection.focusNode;
+  return (anchorNode && element.contains(anchorNode)) || (focusNode && element.contains(focusNode));
+}
+
+function setCopyButtonVisible(buttonId, visible) {
+  const button = byId(buttonId);
+  if (!button) return;
+  button.hidden = !visible;
+}
+
+function bindSpeedCopyButton(buttonId, getText) {
+  const button = byId(buttonId);
+  if (!button) return;
+  let resetTimer = null;
+  button.addEventListener("click", async () => {
+    const text = String(getText() || "").trim();
+    if (!text) return;
+    try {
+      await copyTextWithFallback(text);
+      button.textContent = "已复制";
+      clearTimeout(resetTimer);
+      resetTimer = setTimeout(() => {
+        button.textContent = "复制结果";
+      }, 1800);
+      showToast("已复制", false);
+    } catch (error) {
+      showToast(`复制失败：${error && error.message ? error.message : error}`, true);
+    }
+  });
 }
 
 function renderVPNDiagnostics(data) {
@@ -2053,15 +2119,30 @@ function handleBootFailure(error) {
 }
 
 let externalSpeedTimer;
+let externalSpeedLastText = "";
+function updateExternalSpeedResultText(text, copyable) {
+  externalSpeedLastText = text;
+  const resultEl = byId("externalSpeedResult");
+  if (resultEl && resultEl.textContent !== text && !isSelectionInside(resultEl)) {
+    resultEl.textContent = text;
+  }
+  setCopyButtonVisible("externalSpeedCopy", !!copyable);
+}
 function externalSpeedRequest(action="status") {
   clearTimeout(externalSpeedTimer);
   let r;
   try { r=JSON.parse(window.CloudHelper.externalSpeed(action,byId("externalSpeedNode").value)||"{}"); }
-  catch(error){byId("externalSpeedResult").textContent="测速状态读取失败："+error.message;byId("externalSpeedStart").disabled=false;byId("externalSpeedStop").disabled=false;byId("externalSpeedNode").disabled=false;return;}
+  catch(error){updateExternalSpeedResultText("测速状态读取失败："+error.message,true);byId("externalSpeedStart").disabled=false;byId("externalSpeedStop").disabled=false;byId("externalSpeedNode").disabled=false;return;}
   const result=r.result||{};
   byId("externalSpeedStart").disabled=!!result.running;byId("externalSpeedStop").disabled=!result.running;byId("externalSpeedNode").disabled=!!result.running;
-  byId("externalSpeedResult").textContent=(result.mode==="node"?"经节点 "+result.node_id:"直连")+" · "+(result.running?"测速中":result.cancelled?"已停止":result.ok?"已完成":result.error?"失败":"尚未测速")+(result.bytes?" · "+Number(result.mbps||0).toFixed(2)+" Mbps / "+Number(result.mb_per_second||0).toFixed(2)+" MB/s · "+(result.bytes/1048576).toFixed(2)+" MiB":"")+(result.path&&result.path.length?" · "+result.path.join(" → "):"")+(r.error||result.error?" · "+(r.error||result.error):"");
+  const text=(result.mode==="node"?"经节点 "+result.node_id:"直连")+" · "+(result.running?"测速中":result.cancelled?"已停止":result.ok?"已完成":result.error?"失败":"尚未测速")+(result.bytes?" · "+Number(result.mbps||0).toFixed(2)+" Mbps / "+Number(result.mb_per_second||0).toFixed(2)+" MB/s · "+(result.bytes/1048576).toFixed(2)+" MiB":"")+(result.path&&result.path.length?" · "+result.path.join(" → "):"")+(r.error||result.error?" · "+(r.error||result.error):"");
+  updateExternalSpeedResultText(text, !!(result.running || result.bytes || result.ok || result.cancelled || result.error || r.error));
   if(result.running)externalSpeedTimer=setTimeout(()=>externalSpeedRequest(),800);
 }
+bindSpeedCopyButton("vrouteSpeedCopy", () => {
+  const el = byId("vrouteSpeedResult");
+  return el ? el.textContent : "";
+});
+bindSpeedCopyButton("externalSpeedCopy", () => externalSpeedLastText || (byId("externalSpeedResult") ? byId("externalSpeedResult").textContent : ""));
 if(byId("externalSpeedStart")){byId("externalSpeedStart").onclick=()=>externalSpeedRequest("start");byId("externalSpeedStop").onclick=()=>externalSpeedRequest("stop");externalSpeedRequest();}
 window.addEventListener("beforeunload",()=>clearTimeout(externalSpeedTimer));

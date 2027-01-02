@@ -154,6 +154,31 @@ select {
 .inline-feedback.error {
   color: #b91c1c;
 }
+.selectable-result {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.speed-result-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.speed-result-row .inline-feedback {
+  margin-top: 0;
+  flex: 1 1 200px;
+  min-width: 0;
+  word-break: break-word;
+}
+.command.compact {
+  min-width: 84px;
+  min-height: 34px;
+  padding: 0 10px;
+  font-size: 13px;
+  flex-shrink: 0;
+}
 .status-box {
   margin-top: 16px;
   padding: 12px;

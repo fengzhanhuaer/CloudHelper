@@ -2458,3 +2458,87 @@ func TestMobileControllerDNSOverridePersistsAcrossRestart(t *testing.T) {
 		t.Fatalf("mobile saved DNS %+v %v", c, err)
 	}
 }
+
+func TestMobileVRouteSelectCarrierPrefersLowerQueueDepth(t *testing.T) {
+	resetMobileVRouteVPNStateForTest(t, t.TempDir())
+
+	plan := mobileVRouteForwardPlan{
+		LocalNode: "node-a",
+		NextNode:  "node-b",
+		RouteID:   "route-1",
+		RelayHost: "198.51.100.1",
+		RelayPort: 443,
+		Path:      []string{"node-a", "node-b"},
+	}
+	baseKey := mobileVRouteCarrierBaseKey(plan)
+	plan0 := plan
+	plan0.CarrierSlot = 0
+	plan1 := plan
+	plan1.CarrierSlot = 1
+	c0 := &mobileVRouteCarrier{
+		key:           baseKey + "|0",
+		plan:          plan0,
+		createdUnixNS: 1,
+		tx:            make(chan mobileVRouteFrame, 8),
+		done:          make(chan struct{}),
+	}
+	c1 := &mobileVRouteCarrier{
+		key:           baseKey + "|1",
+		plan:          plan1,
+		createdUnixNS: 2,
+		tx:            make(chan mobileVRouteFrame, 8),
+		done:          make(chan struct{}),
+	}
+	mobileVRouteCarrierState.mu.Lock()
+	mobileVRouteCarrierState.items[c0.key] = c0
+	mobileVRouteCarrierState.items[c1.key] = c1
+	mobileVRouteCarrierState.mu.Unlock()
+
+	// Both slots empty: preserves round-robin order (0 then 1).
+	f1 := mobileVRouteFrame{MainType: mobileVRouteFrameMainTypeIP, SubType: mobileVRouteIPSubTypeIPv4, Data: buildMobileVRouteTestIPv4Packet(6, "198.18.0.2", "198.18.0.10", 40001, 443)}
+	f2 := mobileVRouteFrame{MainType: mobileVRouteFrameMainTypeIP, SubType: mobileVRouteIPSubTypeIPv4, Data: buildMobileVRouteTestIPv4Packet(6, "198.18.0.2", "198.18.0.11", 40002, 443)}
+	if got := selectMobileVRouteActiveCarrier(plan, f1, nil); got != c0 {
+		t.Fatalf("first idle flow selected slot %d, want 0", got.plan.CarrierSlot)
+	}
+	if got := selectMobileVRouteActiveCarrier(plan, f2, nil); got != c1 {
+		t.Fatalf("second idle flow selected slot %d, want 1", got.plan.CarrierSlot)
+	}
+
+	// Next round-robin turn would be slot 0, but slot 0 has backlog: must choose idle slot 1.
+	c0.tx <- mobileVRouteFrame{MainType: mobileVRouteFrameMainTypeIP, SubType: mobileVRouteIPSubTypeIPv4, Data: []byte("queued")}
+	f3 := mobileVRouteFrame{MainType: mobileVRouteFrameMainTypeIP, SubType: mobileVRouteIPSubTypeIPv4, Data: buildMobileVRouteTestIPv4Packet(6, "198.18.0.2", "198.18.0.12", 40003, 443)}
+	if got := selectMobileVRouteActiveCarrier(plan, f3, nil); got != c1 {
+		t.Fatalf("congested slot 0 flow selected slot %d, want 1", got.plan.CarrierSlot)
+	}
+}
+
+func TestMobileVRouteAppendEncodedFramesReuseBuffer(t *testing.T) {
+	control, err := routewire.MarshalPath([]string{"1", "2"})
+	if err != nil {
+		t.Fatalf("marshal path failed: %v", err)
+	}
+	frames := []mobileVRouteFrame{
+		{MainType: mobileVRouteFrameMainTypeIP, SubType: mobileVRouteIPSubTypeIPv4, Control: control, Data: []byte("hello-mobile")},
+		{MainType: routewire.KeepaliveMain, SubType: routewire.KeepalivePing},
+	}
+	buf := make([]byte, 0, 256)
+	buf, err = appendEncodedMobileVRouteFramesForPeer(buf[:0], frames, true)
+	if err != nil {
+		t.Fatalf("append encode failed: %v", err)
+	}
+	reader := bufio.NewReader(bytes.NewReader(buf))
+	got0, err := readMobileVRouteFrame(reader)
+	if err != nil {
+		t.Fatalf("read frame 0 failed: %v", err)
+	}
+	if got0.MainType != mobileVRouteFrameMainTypeIP || string(got0.Data) != "hello-mobile" || !routewire.IsBinary(got0.Control) {
+		t.Fatalf("unexpected frame 0: %+v", got0)
+	}
+	got1, err := readMobileVRouteFrame(reader)
+	if err != nil {
+		t.Fatalf("read frame 1 failed: %v", err)
+	}
+	if got1.MainType != routewire.KeepaliveMain || got1.SubType != routewire.KeepalivePing || len(got1.Control) != 0 || len(got1.Data) != 0 {
+		t.Fatalf("unexpected frame 1: %+v", got1)
+	}
+}
