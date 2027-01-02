@@ -123,21 +123,25 @@ func TestPoolSpecificLimits(t *testing.T) {
 		t.Fatalf("endpoint tx budget=%d exceeded cap %d", ep.tx.applied, endpointMaxPayload)
 	}
 
-	// Carrier pool keeps idle slots at carrierMinimumShare even when another slot is busy.
+	// Carrier pool starts cold slots at carrierInitialPayload and keeps idle slots
+	// at carrierMinimumShare even when another slot is busy.
 	busy := &meter{
-		rx:  direction{limit: InitialPayload},
+		rx:  direction{limit: carrierInitialPayload},
 		tx:  direction{limit: Payload, activeUntil: now.Add(time.Second)},
 		set: func(bool, int) {},
 	}
 	idle := &meter{
-		rx:  direction{limit: InitialPayload},
-		tx:  direction{limit: InitialPayload},
+		rx:  direction{limit: carrierInitialPayload},
+		tx:  direction{limit: carrierInitialPayload},
 		set: func(bool, int) {},
 	}
-	cPool := meterPool{items: map[*meter]struct{}{busy: {}, idle: {}}, minShare: carrierMinimumShare}
+	cPool := meterPool{items: map[*meter]struct{}{busy: {}, idle: {}}, initialPayload: carrierInitialPayload, minShare: carrierMinimumShare}
 	cPool.applyLocked(now)
 	if idle.tx.applied < carrierMinimumShare || idle.rx.applied < carrierMinimumShare {
 		t.Fatalf("idle carrier shrunk below floor: tx=%d rx=%d want>=%d", idle.tx.applied, idle.rx.applied, carrierMinimumShare)
+	}
+	if carrierMeters.initialPayload != carrierInitialPayload || carrierMeters.minShare != carrierMinimumShare {
+		t.Fatalf("carrier pool limits=(%d,%d), want (%d,%d)", carrierMeters.initialPayload, carrierMeters.minShare, carrierInitialPayload, carrierMinimumShare)
 	}
 
 	if egressMeters.maxPayload != endpointMaxPayload || egressMeters.initialPayload != endpointInitialPayload {

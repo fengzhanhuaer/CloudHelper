@@ -15,7 +15,8 @@ const quietPeriod = 30 * time.Second
 const minimumShare = 32 << 10
 const endpointMaxPayload = 4 << 20
 const endpointInitialPayload = 512 << 10
-const carrierMinimumShare = 256 << 10
+const carrierInitialPayload = 1 << 20
+const carrierMinimumShare = 1 << 20
 
 type direction struct {
 	limit       int
@@ -32,7 +33,7 @@ func (d *direction) update(bytes uint64, elapsed time.Duration, now time.Time) b
 func (d *direction) updateWithLimits(bytes uint64, elapsed time.Duration, now time.Time, initialLimit, maxLimit, minFloor int) bool {
 	old := d.limit
 	demand := float64(bytes) * float64(interval) / float64(elapsed)
-	if demand >= float64(minFloor)/4 {
+	if demand >= float64(minimumShare)/4 {
 		d.activeUntil = now.Add(time.Second)
 	}
 	switch {
@@ -89,7 +90,7 @@ func (p *meterPool) limits() (initialLimit, maxLimit, minFloor int) {
 
 var (
 	endpointMeters = meterPool{maxPayload: endpointMaxPayload, initialPayload: endpointInitialPayload}
-	carrierMeters  = meterPool{minShare: carrierMinimumShare}
+	carrierMeters  = meterPool{initialPayload: carrierInitialPayload, minShare: carrierMinimumShare}
 	egressMeters   = meterPool{maxPayload: endpointMaxPayload, initialPayload: endpointInitialPayload}
 )
 
