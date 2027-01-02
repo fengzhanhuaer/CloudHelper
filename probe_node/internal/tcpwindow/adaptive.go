@@ -67,36 +67,41 @@ type meter struct {
 type meterPool struct {
 	sync.Mutex
 	items          map[*meter]struct{}
-	maxPayload     int
+	poolBudget     int // Total payload budget across all sockets in this pool (defaults to Payload).
+	connMaxPayload int // Per-direction ceiling for any single socket (defaults to poolBudget).
 	initialPayload int
 	minShare       int
 }
 
-func (p *meterPool) limits() (initialLimit, maxLimit, minFloor int) {
+func (p *meterPool) limits() (initialLimit, poolBudget, connMax, minFloor int) {
 	initialLimit = p.initialPayload
 	if initialLimit <= 0 {
 		initialLimit = InitialPayload
 	}
-	maxLimit = p.maxPayload
-	if maxLimit <= 0 {
-		maxLimit = Payload
+	poolBudget = p.poolBudget
+	if poolBudget <= 0 {
+		poolBudget = Payload
+	}
+	connMax = p.connMaxPayload
+	if connMax <= 0 || connMax > poolBudget {
+		connMax = poolBudget
 	}
 	minFloor = p.minShare
 	if minFloor <= 0 {
 		minFloor = minimumShare
 	}
-	return initialLimit, maxLimit, minFloor
+	return initialLimit, poolBudget, connMax, minFloor
 }
 
 var (
-	endpointMeters = meterPool{maxPayload: endpointMaxPayload, initialPayload: endpointInitialPayload}
+	endpointMeters = meterPool{connMaxPayload: endpointMaxPayload, initialPayload: endpointInitialPayload}
 	carrierMeters  = meterPool{initialPayload: carrierInitialPayload, minShare: carrierMinimumShare}
-	egressMeters   = meterPool{maxPayload: endpointMaxPayload, initialPayload: endpointInitialPayload}
+	egressMeters   = meterPool{connMaxPayload: endpointMaxPayload, initialPayload: endpointInitialPayload}
 )
 
 func newMeter(pool *meterPool, set func(bool, int)) *meter {
 	now := time.Now()
-	initialLimit, _, _ := pool.limits()
+	initialLimit, _, _, _ := pool.limits()
 	m := &meter{last: now, set: set, pool: pool, rx: direction{limit: initialLimit}, tx: direction{limit: initialLimit}}
 	pool.Lock()
 	if pool.items == nil {
@@ -112,7 +117,7 @@ func newMeter(pool *meterPool, set func(bool, int)) *meter {
 func (p *meterPool) sample() {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
-	initialLimit, maxLimit, minFloor := p.limits()
+	initialLimit, _, connMax, minFloor := p.limits()
 	for range ticker.C {
 		p.Lock()
 		if len(p.items) == 0 {
@@ -126,8 +131,8 @@ func (p *meterPool) sample() {
 			if elapsed < interval/2 {
 				continue
 			}
-			m.rx.updateWithLimits(m.read.Swap(0), elapsed, now, initialLimit, maxLimit, minFloor)
-			m.tx.updateWithLimits(m.written.Swap(0), elapsed, now, initialLimit, maxLimit, minFloor)
+			m.rx.updateWithLimits(m.read.Swap(0), elapsed, now, initialLimit, connMax, minFloor)
+			m.tx.updateWithLimits(m.written.Swap(0), elapsed, now, initialLimit, connMax, minFloor)
 			m.last = now
 		}
 		p.applyLocked(now)
@@ -139,14 +144,20 @@ func (p *meterPool) applyLocked(now time.Time) {
 	if len(p.items) == 0 {
 		return
 	}
-	_, maxLimit, minFloor := p.limits()
+	_, poolBudget, connMax, minFloor := p.limits()
 	// Both directions share the layer's budget. Inactive connections keep a small allowance
 	// under contention. Remaining capacity is split proportionally among active directions.
-	floor := min(minFloor, maxLimit/(2*len(p.items)))
+	// Reserve at most half the pool budget for baseline floors so hundreds of
+	// idle connections can never starve active downloads of remaining headroom.
+	floor := min(minFloor, max(4<<10, poolBudget/(4*len(p.items))))
+	if maxPerDir := poolBudget / (2 * len(p.items)); floor > maxPerDir {
+		floor = maxPerDir
+	}
 	var active, idle int64
 	for m := range p.items {
 		for _, d := range [...]*direction{&m.rx, &m.tx} {
-			extra := int64(max(0, d.limit-floor))
+			capped := min(d.limit, connMax)
+			extra := int64(max(0, capped-floor))
 			if now.Before(d.activeUntil) {
 				active += extra
 			} else {
@@ -154,18 +165,19 @@ func (p *meterPool) applyLocked(now time.Time) {
 			}
 		}
 	}
-	remaining := int64(maxLimit - (2 * len(p.items) * floor))
+	remaining := int64(poolBudget - (2 * len(p.items) * floor))
 	activeShare := min(remaining, active)
 	idleShare := min(remaining-activeShare, idle)
 	for m := range p.items {
 		for _, d := range [...]*direction{&m.rx, &m.tx} {
+			capped := min(d.limit, connMax)
 			demand, share := idle, idleShare
 			if now.Before(d.activeUntil) {
 				demand, share = active, activeShare
 			}
 			d.target = floor
 			if demand > 0 {
-				d.target += int(int64(max(0, d.limit-floor)) * share / demand)
+				d.target += int(int64(max(0, capped-floor)) * share / demand)
 			}
 		}
 	}

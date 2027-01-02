@@ -111,16 +111,26 @@ func TestBurstAndIdle(t *testing.T) {
 func TestPoolSpecificLimits(t *testing.T) {
 	now := time.Unix(100, 0)
 	// Endpoint pool caps per-connection growth at endpointMaxPayload so gVisor
-	// does not buffer tens of megabytes ahead of the carrier pipeline.
+	// does not buffer tens of megabytes ahead of the carrier pipeline, while
+	// keeping the full pool budget so many idle connections do not starve an
+	// active download.
 	ep := &meter{
 		rx:  direction{limit: endpointInitialPayload},
-		tx:  direction{limit: endpointMaxPayload, activeUntil: now.Add(time.Second)},
+		tx:  direction{limit: Payload, activeUntil: now.Add(time.Second)},
 		set: func(bool, int) {},
 	}
-	epPool := meterPool{items: map[*meter]struct{}{ep: {}}, maxPayload: endpointMaxPayload, initialPayload: endpointInitialPayload}
+	items := map[*meter]struct{}{ep: {}}
+	for range 300 {
+		items[&meter{
+			rx:  direction{limit: endpointInitialPayload},
+			tx:  direction{limit: endpointInitialPayload},
+			set: func(bool, int) {},
+		}] = struct{}{}
+	}
+	epPool := meterPool{items: items, connMaxPayload: endpointMaxPayload, initialPayload: endpointInitialPayload}
 	epPool.applyLocked(now)
-	if ep.tx.applied > endpointMaxPayload {
-		t.Fatalf("endpoint tx budget=%d exceeded cap %d", ep.tx.applied, endpointMaxPayload)
+	if ep.tx.applied != endpointMaxPayload {
+		t.Fatalf("active endpoint with 300 idle peers got %d, want %d", ep.tx.applied, endpointMaxPayload)
 	}
 
 	// Carrier pool starts cold slots at carrierInitialPayload and keeps idle slots
@@ -144,7 +154,7 @@ func TestPoolSpecificLimits(t *testing.T) {
 		t.Fatalf("carrier pool limits=(%d,%d), want (%d,%d)", carrierMeters.initialPayload, carrierMeters.minShare, carrierInitialPayload, carrierMinimumShare)
 	}
 
-	if egressMeters.maxPayload != endpointMaxPayload || egressMeters.initialPayload != endpointInitialPayload {
-		t.Fatalf("egress pool limits=(%d,%d), want (%d,%d)", egressMeters.initialPayload, egressMeters.maxPayload, endpointInitialPayload, endpointMaxPayload)
+	if egressMeters.connMaxPayload != endpointMaxPayload || egressMeters.initialPayload != endpointInitialPayload {
+		t.Fatalf("egress pool limits=(%d,%d), want (%d,%d)", egressMeters.initialPayload, egressMeters.connMaxPayload, endpointInitialPayload, endpointMaxPayload)
 	}
 }
