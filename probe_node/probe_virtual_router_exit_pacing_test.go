@@ -123,10 +123,10 @@ func TestProbeExitPacerAdaptsToFreshPeerReports(t *testing.T) {
 	if !p.applyPeerPressure(now.Add(50*time.Millisecond), now.UnixNano()) || p.bytesPerSecond != reduced {
 		t.Fatal("one peer report cut the send rate more than once")
 	}
-	if p.applyPeerPressure(now.Add(time.Second), now.UnixNano()) || p.bytesPerSecond != reduced {
+	if p.applyPeerPressure(now.Add(probeExitPeerReportTTL+time.Millisecond), now.UnixNano()) || p.bytesPerSecond != reduced {
 		t.Fatal("stale peer pressure still affects the flow")
 	}
-	p.update(now.Add(time.Second), false, true)
+	p.update(now.Add(probeExitPeerReportTTL+time.Millisecond), false, true)
 	if p.bytesPerSecond <= reduced {
 		t.Fatal("send rate did not recover after remote congestion ended")
 	}
@@ -135,8 +135,11 @@ func TestProbeExitPacerAdaptsToFreshPeerReports(t *testing.T) {
 	}
 }
 
-func TestProbeExitPacerSustainedPressureUsesTenKilobitFloor(t *testing.T) {
-	const floor = 1250 // 10 kbps expressed as payload bytes per second.
+func TestProbeExitPacerSustainedPressureRespectsNonCollapsingFloor(t *testing.T) {
+	const floor = probeExitPacingMinimum
+	if floor < 125_000 {
+		t.Fatalf("pacing floor=%d B/s (< 1 Mbps); must not collapse below 1 Mbps", floor)
+	}
 	now := time.Unix(100, 0)
 	p := probeExitTCPPacer{bytesPerSecond: probeExitPacingInitial}
 	p.applyPeerPressure(now, now.UnixNano())
@@ -164,7 +167,7 @@ func TestProbeExitPacerSustainedPressureUsesTenKilobitFloor(t *testing.T) {
 	}
 }
 
-func TestProbeExitPacedConnKeepsWritesSmallAtTenKilobits(t *testing.T) {
+func TestProbeExitPacedConnBoundsBatchAtMinimumRate(t *testing.T) {
 	a, b := net.Pipe()
 	defer b.Close()
 	link := channel.New(1, 1500, "")
@@ -173,22 +176,22 @@ func TestProbeExitPacedConnKeepsWritesSmallAtTenKilobits(t *testing.T) {
 		Conn:     a,
 		netstack: &probeVirtualRouterExitNetstack{linkEP: link},
 		closed:   make(chan struct{}),
-		pacer:    probeExitTCPPacer{bytesPerSecond: 1250},
+		pacer:    probeExitTCPPacer{bytesPerSecond: probeExitPacingMinimum},
 	}
 	defer c.Close()
 	if err := b.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	var payload [250]byte
+	payload := make([]byte, 32<<10)
 	done := make(chan error, 1)
 	go func() {
-		_, err := c.Write(payload[:])
+		_, err := c.Write(payload)
 		done <- err
 	}()
-	var received [250]byte
-	n, err := b.Read(received[:])
-	if err != nil || n != 125 {
-		t.Fatalf("first write delivered %d bytes, want a 100 ms block of 125 bytes: %v", n, err)
+	received := make([]byte, len(payload))
+	n, err := b.Read(received)
+	if err != nil || n != 16<<10 {
+		t.Fatalf("first write delivered %d bytes, want 16 KiB bounded batch: %v", n, err)
 	}
 	if _, err := io.ReadFull(b, received[n:]); err != nil {
 		t.Fatal(err)
@@ -324,5 +327,49 @@ func TestProbeExitPacedConnDoesNotCollapseOnHighRTTWriteWait(t *testing.T) {
 	}
 	if c.pacer.bytesPerSecond < probeExitPacingInitial {
 		t.Fatalf("high-RTT TCP write wait slashed pacer to %d B/s, want >= %d B/s", c.pacer.bytesPerSecond, probeExitPacingInitial)
+	}
+}
+
+func TestSelectCarrierForFramePrefersLessBackloggedSlot(t *testing.T) {
+	a0, b0 := net.Pipe()
+	defer a0.Close()
+	defer b0.Close()
+	a1, b1 := net.Pipe()
+	defer a1.Close()
+	defer b1.Close()
+	link := newProbeVirtualRouterFrameLink("test-slot-balance", nil, nil, nil)
+	defer stopProbeVirtualRouterFrameLink(link)
+	c0 := &probeVirtualRouterPhysicalCarrier{
+		slot: 0,
+		conn: a0,
+		tx:   newProbeVirtualRouterFrameQueue(probeAdaptiveQueueOptions{InitialCapacity: 8, MaxCapacity: 16}),
+		done: make(chan struct{}),
+	}
+	c1 := &probeVirtualRouterPhysicalCarrier{
+		slot: 1,
+		conn: a1,
+		tx:   newProbeVirtualRouterFrameQueue(probeAdaptiveQueueOptions{InitialCapacity: 8, MaxCapacity: 16}),
+		done: make(chan struct{}),
+	}
+	link.mu.Lock()
+	link.carriers[0] = c0
+	link.carriers[1] = c1
+	link.nextFlowSlot = 0
+	link.mu.Unlock()
+	// Backlog slot 0 so a new flow avoids it even though nextFlowSlot is 0.
+	if !c0.tx.TryPush(probeVirtualRouterFrame{MainType: probeVirtualRouterFrameMainTypeIP, Data: []byte{1, 2, 3}}) {
+		t.Fatal("failed to backlog carrier slot 0")
+	}
+	frame := probeVirtualRouterFrame{
+		MainType: probeVirtualRouterFrameMainTypeIP,
+		SubType:  probeVirtualRouterIPSubTypeIPv4,
+		Data:     buildProbeVirtualRouterTestTCPPacket(t, "198.18.0.7", "198.18.4.52", 45123, 80),
+	}
+	chosen, err := link.selectCarrierForFrame(frame)
+	if err != nil {
+		t.Fatalf("selectCarrierForFrame: %v", err)
+	}
+	if chosen.slot != 1 {
+		t.Fatalf("chosen slot=%d, want 1 (less backlogged)", chosen.slot)
 	}
 }

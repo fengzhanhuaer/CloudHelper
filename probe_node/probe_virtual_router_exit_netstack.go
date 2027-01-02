@@ -29,14 +29,14 @@ import (
 
 const (
 	probeVirtualRouterExitNetstackNICID        = tcpip.NICID(1)
-	probeVirtualRouterExitNetstackQueueSize    = 1024
+	probeVirtualRouterExitNetstackQueueSize    = 4096
 	probeVirtualRouterExitNetstackMTU          = 1500
 	probeVirtualRouterExitNetstackTCPWindow    = 1 << 20
 	probeVirtualRouterExitNetstackTCPInflight  = 512
 	probeVirtualRouterExitNetstackOutputShards = 8
 	// Each TCP flow stays on one shard, so capacity must absorb a slow carrier
 	// write while preserving per-flow packet order.
-	probeVirtualRouterExitNetstackOutputShardQueuePackets   = 512
+	probeVirtualRouterExitNetstackOutputShardQueuePackets   = 1024
 	probeVirtualRouterExitNetstackOutputShardInitialPackets = 32
 	probeVirtualRouterExitNetstackTCPBufferDefault          = tcpwindow.InitialBuffer
 	probeVirtualRouterExitNetstackTCPBufferMax              = tcpwindow.MaxBuffer
@@ -250,6 +250,27 @@ func handleProbeVirtualRouterFakeIPExitICMPEchoRequest(runtime *probeVirtualRout
 	return true
 }
 
+type probeVirtualRouterCountingLinkEndpoint struct {
+	*channel.Endpoint
+	dropped   *atomic.Uint64
+	queueFull *atomic.Uint64
+}
+
+func (e *probeVirtualRouterCountingLinkEndpoint) WritePackets(pkts stack.PacketBufferList) (int, tcpip.Error) {
+	total := pkts.Len()
+	n, err := e.Endpoint.WritePackets(pkts)
+	if n < total {
+		short := uint64(total - n)
+		if e.dropped != nil {
+			e.dropped.Add(short)
+		}
+		if e.queueFull != nil {
+			e.queueFull.Add(short)
+		}
+	}
+	return n, err
+}
+
 func newProbeVirtualRouterExitNetstack() (*probeVirtualRouterExitNetstack, error) {
 	gStack := stack.New(stack.Options{
 		NetworkProtocols: []stack.NetworkProtocolFactory{ipv4.NewProtocol},
@@ -263,8 +284,21 @@ func newProbeVirtualRouterExitNetstack() (*probeVirtualRouterExitNetstack, error
 		gStack.Destroy()
 		return nil, err
 	}
+	ctx, cancel := context.WithCancel(context.Background())
 	linkEP := channel.New(probeVirtualRouterExitNetstackQueueSize, probeVirtualRouterExitNetstackMTU, "")
-	if err := tcpipErrorToError(gStack.CreateNIC(probeVirtualRouterExitNetstackNICID, linkEP)); err != nil {
+	runner := &probeVirtualRouterExitNetstack{
+		stack:          gStack,
+		linkEP:         linkEP,
+		outputDispatch: makeProbeVirtualRouterExitNetstackOutputDispatchShards(),
+		cancel:         cancel,
+		doneCh:         make(chan struct{}),
+	}
+	countingEP := &probeVirtualRouterCountingLinkEndpoint{
+		Endpoint:  linkEP,
+		dropped:   &runner.outputDropped,
+		queueFull: &runner.outputQueueFull,
+	}
+	if err := tcpipErrorToError(gStack.CreateNIC(probeVirtualRouterExitNetstackNICID, countingEP)); err != nil {
 		gStack.Destroy()
 		return nil, err
 	}
@@ -277,15 +311,6 @@ func newProbeVirtualRouterExitNetstack() (*probeVirtualRouterExitNetstack, error
 		return nil, err
 	}
 	gStack.SetRouteTable([]tcpip.Route{{Destination: header.IPv4EmptySubnet, NIC: probeVirtualRouterExitNetstackNICID}})
-
-	ctx, cancel := context.WithCancel(context.Background())
-	runner := &probeVirtualRouterExitNetstack{
-		stack:          gStack,
-		linkEP:         linkEP,
-		outputDispatch: makeProbeVirtualRouterExitNetstackOutputDispatchShards(),
-		cancel:         cancel,
-		doneCh:         make(chan struct{}),
-	}
 	tcpForwarder := tcp.NewForwarder(gStack, probeVirtualRouterExitNetstackTCPWindow, probeVirtualRouterExitNetstackTCPInflight, runner.handleTCPForwarder)
 	udpForwarder := udp.NewForwarder(gStack, runner.handleUDPForwarder)
 	gStack.SetTransportProtocolHandler(tcp.ProtocolNumber, tcpForwarder.HandlePacket)

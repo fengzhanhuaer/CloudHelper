@@ -181,7 +181,7 @@ static void test_tun_drain(void)
 
 static void test_tun_writer(void)
 {
-    enum { packets=512 };
+    enum { packets=1024 };
     int fds[2];
     vr_engine *e=engine("7","198.18.0.7",fds);
     e->observation.active=1;
@@ -191,7 +191,7 @@ static void test_tun_writer(void)
     assert(!vr_tun_writer_start(e));
     json_object *stats=vr_tun_writer_status(e);
     unsigned capacity=(unsigned)json_object_get_int(vr_member(stats,"capacity_packets"));
-    assert(capacity==256);
+    assert(capacity==512);
     json_object_put(stats);
     for(unsigned i=0;i<packets;i++) {
         if(i==capacity) {
@@ -204,7 +204,7 @@ static void test_tun_writer(void)
             pthread_mutex_unlock(&writer_gate);
         }
         int pressure=vr_tun_write(e,&i,sizeof(i));
-        if(i<capacity)assert(pressure==(i>=192));
+        if(i<capacity)assert(pressure==(i>=384));
     }
     vr_tun_writer_flush(e);
     stats=vr_tun_writer_status(e);

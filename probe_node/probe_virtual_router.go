@@ -4965,9 +4965,28 @@ func (s *probeVirtualRouterFrameLink) selectCarrierForFrame(frame probeVirtualRo
 			delete(s.flowBindings, oldestKey)
 		}
 	}
-	token := active[0]
-	if preferred := s.carriers[s.nextFlowSlot]; preferred != nil && preferred.conn != nil {
-		token = preferred
+	// Prefer the least-queued active carrier slot, starting at nextFlowSlot so
+	// equally idle slots keep round-robin distribution while new flows avoid a
+	// stalled or backlogged slot.
+	var token *probeVirtualRouterPhysicalCarrier
+	bestDepth := 0
+	for offset := 0; offset < probeVirtualRouterCarrierMaxCount; offset++ {
+		slot := (s.nextFlowSlot + offset) % probeVirtualRouterCarrierMaxCount
+		candidate := s.carriers[slot]
+		if candidate == nil || candidate.conn == nil {
+			continue
+		}
+		depth := 0
+		if candidate.tx != nil {
+			depth = candidate.tx.Len()
+		}
+		if token == nil || depth < bestDepth {
+			token = candidate
+			bestDepth = depth
+		}
+	}
+	if token == nil {
+		token = active[0]
 	}
 	s.nextFlowSlot = (token.slot + 1) % probeVirtualRouterCarrierMaxCount
 	s.flowBindings[hash] = probeVirtualRouterCarrierFlowBinding{Slot: token.slot, LastSeen: now}

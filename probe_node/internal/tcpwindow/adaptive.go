@@ -13,6 +13,9 @@ import (
 const interval = 300 * time.Millisecond
 const quietPeriod = 30 * time.Second
 const minimumShare = 32 << 10
+const endpointMaxPayload = 4 << 20
+const endpointInitialPayload = 512 << 10
+const carrierMinimumShare = 256 << 10
 
 type direction struct {
 	limit       int
@@ -23,21 +26,25 @@ type direction struct {
 }
 
 func (d *direction) update(bytes uint64, elapsed time.Duration, now time.Time) bool {
+	return d.updateWithLimits(bytes, elapsed, now, InitialPayload, Payload, minimumShare)
+}
+
+func (d *direction) updateWithLimits(bytes uint64, elapsed time.Duration, now time.Time, initialLimit, maxLimit, minFloor int) bool {
 	old := d.limit
 	demand := float64(bytes) * float64(interval) / float64(elapsed)
-	if demand >= minimumShare/4 {
+	if demand >= float64(minFloor)/4 {
 		d.activeUntil = now.Add(time.Second)
 	}
 	switch {
 	case demand >= float64(old)/4:
 		// Leave headroom for another RTT of growth.
-		d.limit = min(Payload, max(old*2, int(min(4*demand, float64(Payload)))))
+		d.limit = min(maxLimit, max(old*2, int(min(4*demand, float64(maxLimit)))))
 		d.lowSince = time.Time{}
-	case demand <= float64(old)/8 && old > InitialPayload:
+	case demand <= float64(old)/8 && old > initialLimit:
 		if d.lowSince.IsZero() {
 			d.lowSince = now
 		} else if now.Sub(d.lowSince) >= quietPeriod {
-			d.limit = max(InitialPayload, old/2)
+			d.limit = max(initialLimit, old/2)
 			d.lowSince = now
 		}
 	default:
@@ -58,14 +65,38 @@ type meter struct {
 
 type meterPool struct {
 	sync.Mutex
-	items map[*meter]struct{}
+	items          map[*meter]struct{}
+	maxPayload     int
+	initialPayload int
+	minShare       int
 }
 
-var endpointMeters, carrierMeters, egressMeters meterPool
+func (p *meterPool) limits() (initialLimit, maxLimit, minFloor int) {
+	initialLimit = p.initialPayload
+	if initialLimit <= 0 {
+		initialLimit = InitialPayload
+	}
+	maxLimit = p.maxPayload
+	if maxLimit <= 0 {
+		maxLimit = Payload
+	}
+	minFloor = p.minShare
+	if minFloor <= 0 {
+		minFloor = minimumShare
+	}
+	return initialLimit, maxLimit, minFloor
+}
+
+var (
+	endpointMeters = meterPool{maxPayload: endpointMaxPayload, initialPayload: endpointInitialPayload}
+	carrierMeters  = meterPool{minShare: carrierMinimumShare}
+	egressMeters   = meterPool{}
+)
 
 func newMeter(pool *meterPool, set func(bool, int)) *meter {
 	now := time.Now()
-	m := &meter{last: now, set: set, pool: pool, rx: direction{limit: InitialPayload}, tx: direction{limit: InitialPayload}}
+	initialLimit, _, _ := pool.limits()
+	m := &meter{last: now, set: set, pool: pool, rx: direction{limit: initialLimit}, tx: direction{limit: initialLimit}}
 	pool.Lock()
 	if pool.items == nil {
 		pool.items = make(map[*meter]struct{})
@@ -80,6 +111,7 @@ func newMeter(pool *meterPool, set func(bool, int)) *meter {
 func (p *meterPool) sample() {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	initialLimit, maxLimit, minFloor := p.limits()
 	for range ticker.C {
 		p.Lock()
 		if len(p.items) == 0 {
@@ -93,8 +125,8 @@ func (p *meterPool) sample() {
 			if elapsed < interval/2 {
 				continue
 			}
-			m.rx.update(m.read.Swap(0), elapsed, now)
-			m.tx.update(m.written.Swap(0), elapsed, now)
+			m.rx.updateWithLimits(m.read.Swap(0), elapsed, now, initialLimit, maxLimit, minFloor)
+			m.tx.updateWithLimits(m.written.Swap(0), elapsed, now, initialLimit, maxLimit, minFloor)
 			m.last = now
 		}
 		p.applyLocked(now)
@@ -106,13 +138,14 @@ func (p *meterPool) applyLocked(now time.Time) {
 	if len(p.items) == 0 {
 		return
 	}
+	_, maxLimit, minFloor := p.limits()
 	// Both directions share the layer's budget. Inactive connections keep a small allowance
 	// under contention. Remaining capacity is split proportionally among active directions.
-	floor := min(minimumShare, Payload/(2*len(p.items)))
+	floor := min(minFloor, maxLimit/(2*len(p.items)))
 	var active, idle int64
 	for m := range p.items {
 		for _, d := range [...]*direction{&m.rx, &m.tx} {
-			extra := int64(d.limit - floor)
+			extra := int64(max(0, d.limit-floor))
 			if now.Before(d.activeUntil) {
 				active += extra
 			} else {
@@ -120,7 +153,7 @@ func (p *meterPool) applyLocked(now time.Time) {
 			}
 		}
 	}
-	remaining := int64(Payload - (2 * len(p.items) * floor))
+	remaining := int64(maxLimit - (2 * len(p.items) * floor))
 	activeShare := min(remaining, active)
 	idleShare := min(remaining-activeShare, idle)
 	for m := range p.items {
@@ -131,7 +164,7 @@ func (p *meterPool) applyLocked(now time.Time) {
 			}
 			d.target = floor
 			if demand > 0 {
-				d.target += int(int64(d.limit-floor) * share / demand)
+				d.target += int(int64(max(0, d.limit-floor)) * share / demand)
 			}
 		}
 	}

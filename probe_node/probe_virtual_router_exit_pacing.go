@@ -15,21 +15,21 @@ import (
 )
 
 const (
-	probeExitPacingInitial         = 4_000_000
-	probeExitPacingMinimum         = 10_000 / 8 // 10 kbps in payload bytes per second.
+	probeExitPacingInitial         = 16_000_000
+	probeExitPacingMinimum         = 256 << 10 // ~2.05 Mbps payload floor; prevents pacer collapse below 1 Mbps while TCP/queue backpressure handles slow links.
 	probeExitPacingMaximum         = tcpwindow.BitsPerSecond / 8
 	probeExitPacingGrowth          = 100 * time.Millisecond
-	probeExitPacingRecoveryFloor   = 32 << 10 // Additive recovery floor below initial rate to avoid stalling at low kbps.
-	probeExitPacingBackoff         = 20 * time.Millisecond
+	probeExitPacingRecoveryFloor   = 256 << 10
+	probeExitPacingBackoff         = 100 * time.Millisecond
 	probeExitWriteBlockedThreshold = 40 * time.Millisecond
 	probeExitPacingBatch           = 64 << 10
-	probeExitPacingQueueHigh       = 64
+	probeExitPacingQueueHigh       = 256
 	probeExitPacingQueueLow        = probeExitPacingQueueHigh / 2
 	probeExitPacingDrainPoll       = 5 * time.Millisecond
 	probeExitPeerReportGap         = 150 * time.Millisecond
 	probeExitPeerReportTTL         = 450 * time.Millisecond
-	probeExitPeerBatch             = 16 << 10
-	probeExitPeerRecovery          = 2 * time.Second
+	probeExitPeerBatch             = 32 << 10
+	probeExitPeerRecovery          = 500 * time.Millisecond
 	probeRelayPressureSampleGap    = 150 * time.Millisecond
 	probePeerPressureRequestID     = "tun-pressure-v1"
 )
@@ -137,7 +137,7 @@ func (p *probeExitTCPPacer) update(now time.Time, pressured, busy bool) {
 	}
 	if pressured {
 		if !now.Before(p.nextBackoff) {
-			p.bytesPerSecond = max(probeExitPacingMinimum, p.bytesPerSecond*3/4)
+			p.bytesPerSecond = max(probeExitPacingMinimum, p.bytesPerSecond*7/8)
 			p.nextBackoff = now.Add(probeExitPacingBackoff)
 		}
 		p.nextGrowth = now.Add(probeExitPacingGrowth)

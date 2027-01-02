@@ -34,7 +34,7 @@ const (
 	probeVirtualRouterRuntimeRole          = "virtual_router"
 	// Keep several high-latency carrier batches in memory so transient relay
 	// stalls apply bounded backpressure instead of dropping IP frames at once.
-	probeVirtualRouterFrameLinkTXBufferFrames               = 512
+	probeVirtualRouterFrameLinkTXBufferFrames               = 1024
 	probeVirtualRouterFrameLinkTXInitialFrames              = 32
 	probeVirtualRouterFrameLinkTXControlBufferFrames        = 32
 	probeVirtualRouterFrameLinkTXControlInitialFrames       = 8
@@ -49,8 +49,8 @@ const (
 	probeVirtualRouterFrameLinkRXDispatchShardBufferFrames  = 1024
 	probeVirtualRouterFrameLinkRXDispatchShardInitialFrames = 64
 	probeVirtualRouterCarrierMaxCount                       = routewire.DirectCarrierSlots
-	probeVirtualRouterCarrierTXInitialFrames                = 8
-	probeVirtualRouterCarrierTXBufferFrames                 = 64
+	probeVirtualRouterCarrierTXInitialFrames                = 16
+	probeVirtualRouterCarrierTXBufferFrames                 = 256
 	probeVirtualRouterCarrierFlowBindingTTL                 = 5 * time.Minute
 	probeVirtualRouterCarrierFlowBindingMax                 = 8192
 	probeVirtualRouterRXDispatchDropLogPeriod               = time.Second

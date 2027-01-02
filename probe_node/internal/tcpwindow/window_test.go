@@ -107,3 +107,36 @@ func TestBurstAndIdle(t *testing.T) {
 	step(quietPeriod, 0, InitialPayload)
 	step(interval, Payload, Payload)
 }
+
+func TestPoolSpecificLimits(t *testing.T) {
+	now := time.Unix(100, 0)
+	// Endpoint pool caps per-connection growth at endpointMaxPayload so gVisor
+	// does not buffer tens of megabytes ahead of the carrier pipeline.
+	ep := &meter{
+		rx:  direction{limit: endpointInitialPayload},
+		tx:  direction{limit: endpointMaxPayload, activeUntil: now.Add(time.Second)},
+		set: func(bool, int) {},
+	}
+	epPool := meterPool{items: map[*meter]struct{}{ep: {}}, maxPayload: endpointMaxPayload, initialPayload: endpointInitialPayload}
+	epPool.applyLocked(now)
+	if ep.tx.applied > endpointMaxPayload {
+		t.Fatalf("endpoint tx budget=%d exceeded cap %d", ep.tx.applied, endpointMaxPayload)
+	}
+
+	// Carrier pool keeps idle slots at carrierMinimumShare even when another slot is busy.
+	busy := &meter{
+		rx:  direction{limit: InitialPayload},
+		tx:  direction{limit: Payload, activeUntil: now.Add(time.Second)},
+		set: func(bool, int) {},
+	}
+	idle := &meter{
+		rx:  direction{limit: InitialPayload},
+		tx:  direction{limit: InitialPayload},
+		set: func(bool, int) {},
+	}
+	cPool := meterPool{items: map[*meter]struct{}{busy: {}, idle: {}}, minShare: carrierMinimumShare}
+	cPool.applyLocked(now)
+	if idle.tx.applied < carrierMinimumShare || idle.rx.applied < carrierMinimumShare {
+		t.Fatalf("idle carrier shrunk below floor: tx=%d rx=%d want>=%d", idle.tx.applied, idle.rx.applied, carrierMinimumShare)
+	}
+}
